@@ -128,10 +128,6 @@
   height: 10px;
   background-color: #ffffff26;
 }
-button:disabled:has(> .ph-action) {
-  background: #ffffff0c;
-  opacity: 1;
-}
 @media (max-width: 540px) {
   .placeholder-set .ph-row {
     padding: 12px;

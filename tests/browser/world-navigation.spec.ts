@@ -129,6 +129,13 @@ test('World layouts and mobile swipe keep all five destinations usable', async (
   page,
   browserName,
 }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'vibrate', { value: (duration: number) => {
+      performance.mark('pulse-' + duration);
+      return true;
+    } });
+  });
+  const pulses = () => page.evaluate(() => performance.getEntriesByName('pulse-10').length);
   const touch = browserName === 'chromium' ? await page.context().newCDPSession(page) : null;
   await page.route('**/api/auth/me', (route) => route.fulfill({ json: { ok: true, user } }));
   const now = Date.now();
@@ -223,8 +230,10 @@ test('World layouts and mobile swipe keep all five destinations usable', async (
             });
           await expect(panel.locator('.world-pages > .world-preview[inert]')).toHaveCount(1);
           const incoming = await panel.locator('.world-preview[inert]').elementHandle();
+          const before = await pulses();
           await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
           await expect.poll(() => incoming?.evaluate(el => el.isConnected && !el.inert)).toBe(true);
+          expect(await pulses()).toBe(before + 1);
         } else {
           await panel.dispatchEvent('touchstart', {
             touches: [{ identifier: 0, clientX: 230, clientY: 300 }],
@@ -459,4 +468,147 @@ test('World pending views show shaped placeholders and keep navigation available
   await expect(panel.locator('.ph-chat i').first()).toHaveCSS('animation-name', 'none');
   release();
   await expect(panel.locator('.ph-chat')).toHaveCount(0);
+});
+
+test('World reopens with posts through a failed refresh and updates on reconnect', async ({
+  page,
+}) => {
+  await page.route('**/api/auth/me', (route) => route.fulfill({ json: { user } }));
+  let views = 0;
+  await page.route('**/api/world', (route) => {
+    const { action, section } = route.request().postDataJSON();
+    if (action !== 'view' || section !== 'Discovery')
+      return route.fulfill({ json: { people: {}, now: Date.now() } });
+    if (++views === 2) return route.abort('failed');
+    return route.fulfill({
+      json: {
+        people: { sam: { name: 'Sam' } },
+        now: Date.now(),
+        posts: [
+          {
+            id: 'a',
+            title: views === 1 ? 'First film' : 'Second film',
+            owner: 'sam',
+            invitation: 'Join tonight',
+            expires_at: Date.now() + 3600000,
+          },
+        ],
+      },
+    });
+  });
+  await enterRoom(page);
+  await expect(page.locator('.dock-button[title="Chat"] .lucide-messages-square')).toBeVisible();
+  const toggle = page.locator('.world-button');
+  await toggle.click();
+  const nav = page.getByRole('navigation', { name: 'World sections' });
+  for (const [name, icon] of [
+    ['Discovery', 'discovery-globe'],
+    ['Requests', 'user-round-plus'],
+    ['Connections', 'messages-square'],
+    ['My Posts', 'post-note'],
+  ]) {
+    await expect(nav.getByRole('button', { name }).locator(icon === 'discovery-globe' ? '.discovery-globe' : '.lucide-' + icon)).toBeVisible();
+  }
+  await expect(page.getByText('First film')).toBeVisible();
+  await toggle.click();
+  await expect(nav).toHaveCount(0);
+  await toggle.click();
+  await expect(page.getByText('First film')).toBeVisible();
+  await expect(page.locator('.ph-post')).toHaveCount(0);
+  await expect(page.locator('.ws [role=alert]')).toBeVisible();
+  await expect(page.getByText('First film')).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(page.getByText('Second film')).toBeVisible();
+  await expect(page.locator('.ws [role=alert]')).toHaveCount(0);
+});
+
+test('World shares an unfinished Discovery read across a quick reopen', async ({ page }) => {
+  await page.route('**/api/auth/me', (route) => route.fulfill({ json: { user } }));
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let views = 0;
+  await page.route('**/api/world', async (route) => {
+    const { action, section } = route.request().postDataJSON();
+    if (action === 'view' && section === 'Discovery') {
+      views++;
+      await held;
+    }
+    await route.fulfill({ json: { people: {}, posts: [], now: Date.now() } });
+  });
+  await enterRoom(page);
+  const toggle = page.locator('.world-button');
+  await toggle.click();
+  await expect.poll(() => views).toBe(1);
+  await toggle.click();
+  await expect(page.locator('.ws')).toHaveCount(0);
+  await toggle.click();
+  await expect(page.locator('.ph-post')).toBeVisible();
+  release();
+  await expect(page.getByText('No invitations here yet')).toBeVisible();
+  expect(views).toBe(1);
+});
+
+test('Connections keeps the composer above a panned mobile keyboard', async ({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await page.route('**/api/auth/me',route=>route.fulfill({json:{user}}));
+  await page.route('**/api/world',route=>route.fulfill({json:{
+    now:Date.now(),people:{sam:{name:'Sam',country:'IN'}},
+    connections:[{id:'c',partner:'sam',title:'Movie'}],messages:[{
+      id:'m',body:'Ready?',sender:'sam',connection:'c',created_at:Date.now(),expires_at:Date.now()+60000
+    }]
+  }}));
+  await enterRoom(page);
+  await page.locator('.world-button').click();
+  await page.locator('.world-nav').getByLabel('Connections').click();
+  await page.getByLabel('Open chat with Sam').click();
+  const input=page.getByLabel('Private message');
+  await input.fill('Still typing');
+  for(const [width,height,visible,offset] of [[390,844,445,0],[390,844,410,62],[844,390,175,0],[844,390,194,32]]) {
+    await page.setViewportSize({width,height});
+    await input.focus();
+    await page.evaluate(({visible,offset})=>{
+      Object.defineProperties(visualViewport,{height:{configurable:true,value:visible},offsetTop:{configurable:true,value:offset}});
+      visualViewport!.dispatchEvent(new Event('resize'));
+    },{visible,offset});
+    const form=page.locator('.ws-compose');
+    await expect.poll(async()=>Math.abs((await form.evaluate(el=>el.getBoundingClientRect().bottom))-visible-offset+9)).toBeLessThan(4);
+    await expect(input).toHaveValue('Still typing');
+    await expect(page.locator('.room-dock')).toBeHidden();
+    await page.screenshot({path:test.info().outputPath('keyboard-'+visible+'.png')});
+  }
+  await page.evaluate(()=>{
+    Reflect.deleteProperty(visualViewport!,'height');
+    Reflect.deleteProperty(visualViewport!,'offsetTop');
+    visualViewport!.dispatchEvent(new Event('resize'));
+  });
+  await expect(page.locator('.room-dock')).toBeVisible();
+});
+
+test('room swipe pulses once per change and stays quiet at the edge', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await enterRoom(page);
+  await page.evaluate(() => Object.defineProperty(navigator, 'vibrate', { value: (ms: number) => {
+    performance.mark('pulse-' + ms);
+    return true;
+  } }) && true);
+  const touch = await page.context().newCDPSession(page);
+  await page.locator('.room-dock [title="Chat"]').click();
+  const card = page.locator('.drawer-card');
+  await expect(card).toBeVisible();
+  await card.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+  for (const [direction, count] of [[1, 0], [-1, 1], [1, 2]]) {
+    const box = (await card.boundingBox())!;
+    const y = box.y + box.height / 2;
+    for (const dx of [0, 30, 70, 120]) {
+      await touch.send('Input.dispatchTouchEvent', {
+        type: dx ? 'touchMove' : 'touchStart',
+        touchPoints: [{ x: 195 + direction * dx, y }],
+      });
+    }
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect.poll(() => page.evaluate(() => performance.getEntriesByName('pulse-10').length)).toBe(count);
+  }
 });

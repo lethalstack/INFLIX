@@ -1215,14 +1215,28 @@
 @container world (max-width:740px) {
   .ws-thread .ws-actions .ws-back { display: none; }
 }
-@media (max-width: 640px) {
-  .watch-app:has(.ws-compose input:focus) .room-dock,
-  .watch-app.keyboard-open:has(.ws-compose) .room-dock { visibility: hidden; }
-  .keyboard-open .world-inner:has(.ws-compose) {
-    padding-bottom: calc(8px + var(--world-keyboard-bottom, 0px));
+@media (max-width: 640px), (max-height: 560px) and (max-width: 1024px), (pointer: coarse) {
+  .watch-app:has(.world-typing) .room-dock { visibility: hidden; }
+  .world-panel.world-typing {
+    top: var(--thread-top);
+    bottom: var(--thread-bottom);
+    overflow: clip;
   }
-  .keyboard-open .ws-inbox, .keyboard-open .ws-thread { min-height: 0; }
+  .world-panel .ws:has(.ws-compose) { overflow: clip; min-height: 0; }
+  .world-panel .ws-inbox:has(.ws-compose), .world-panel .ws-thread { min-height: 0; }
   .world-panel .ws-thread .ws-compose input:not([type="hidden"]) { font-size: 16px !important; }
+  @container world (max-height: 290px) {
+    .world-inner:has(.ws-compose) { padding-block: 4px; }
+    .world-inner:has(.ws-compose) .world-nav { display: none; }
+    .world-inner:has(.ws-compose) .world-preview { margin-top: 0; }
+    .world-inner:has(.ws-compose) .ws-thread .ws-actions { padding: 0; }
+    .world-inner:has(.ws-compose) .ws-thread .ws-back { display: grid; }
+    .ws-thread:has(.ws-compose) > small { display: none; }
+    .ws-thread:has(.ws-compose) .ws-log { padding-block: 4px 50px; mask-image: none; }
+  }
+  @container world (max-height: 153px) {
+    .world-inner:has(.ws-compose) .ws-thread .ws-actions { display: none; }
+  }
 }
 
 .ws .ws-discovery button.primary {

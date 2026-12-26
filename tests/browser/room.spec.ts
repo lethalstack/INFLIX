@@ -316,6 +316,8 @@ test('chat fills its panel, the Video tab shows friends, and fullscreen has a se
   await guest.getByRole('textbox', { name: 'Message your room' }).fill('Agreed');
   await guest.getByRole('button', { name: 'Send message', exact: true }).click();
   await expect(fsChat.getByText('Agreed')).toBeVisible();
+  await expect(fsChat.locator('p.own strong')).toHaveCount(0);
+  await expect(fsChat.locator('p strong').filter({ hasText: 'Bina' })).toHaveCSS('display', 'block');
   await fsChat.getByRole('button', { name: 'React 🔥' }).click();
   await expect(page.locator('.fs-reactions')).toContainText('🔥');
   await page.getByRole('button', { name: 'Hide chat' }).click();
@@ -659,5 +661,72 @@ test('host screen share supports late mobile viewers, native stop and paused ret
     }
   } finally {
     await phone.close();
+  }
+});
+
+test.describe('fullscreen phone controls', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  for (const [width, height, visible] of [
+    [390, 844, 475],
+    [844, 390, 175],
+    [360, 740, 420],
+    [740, 360, 145],
+  ]) {
+    test(`turn, resize, chat and recover after keyboard dismissal at ${width}px`, async ({
+      page,
+    }) => {
+      await enter(page, 'Light');
+      await addVideo(page, 'Movie');
+      await page.setViewportSize({ width, height });
+      await page.getByRole('button', { name: 'Fullscreen', exact: true }).tap();
+      await expect(page.locator('.is-fullscreen')).toHaveCSS('width', width + 'px');
+      await expect(page.locator('.inflix-ai-player-actions')).toHaveCount(0);
+      const rate = page.getByRole('combobox', { name: 'Playback speed for everyone' });
+      await expect(page.locator('.playback-rate')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      await expect(page.locator('.playback-rate svg')).toBeVisible();
+      await rate.focus();
+      await expect(page.locator('.playback-rate')).toHaveCSS('outline-style', 'none');
+      await rate.selectOption('1.25');
+      await expect(page.locator('.playback-rate span')).toHaveText('1.25×');
+      await rate.selectOption('1');
+      const size = page.locator('.display-mode');
+      for (const mode of ['fit', 'original', 'fill']) {
+        await size.tap();
+        await expect(size).toHaveAttribute('aria-label', new RegExp(mode + '$'));
+      }
+      const turn = page.getByLabel('Rotate video');
+      const normal = await turn.evaluate(el => getComputedStyle(el).backgroundColor);
+      await turn.tap();
+      await expect(turn).toHaveCSS('background-color', normal);
+      await expect(page.locator('.video-turned > video')).toHaveCSS('width', height + 'px');
+      await turn.tap();
+      const input = page.getByLabel('Chat while watching');
+      await input.fill('Ready for the movie?');
+      await input.press('Enter');
+      await expect(page.locator('.fs-messages p.own').first()).toBeVisible();
+      await expect(page.getByLabel('Exit fullscreen')).toBeInViewport({ ratio: 1 });
+      await expect(page.locator('.fs-emoji')).toBeInViewport({ ratio: 1 });
+      await page.screenshot({ path: test.info().outputPath(width + '-chat.png') });
+      await page.getByLabel('More emojis').tap();
+      await expect(page.locator('.fs-emoji .extra-reactions')).toHaveCSS('opacity', '1');
+      await expect(page.getByLabel('React 😍')).toBeInViewport({ ratio: 1 });
+      await page.getByLabel('Fewer emojis').tap();
+      await input.tap();
+      await page.evaluate((height) => {
+        Object.defineProperty(visualViewport, 'height', { configurable: true, value: height });
+        visualViewport!.dispatchEvent(new Event('resize'));
+      }, visible);
+      await expect.poll(async () => (await input.boundingBox())!.y + 34).toBeLessThan(visible);
+      await expect(input).toBeFocused();
+      await page.evaluate(() => {
+        Reflect.deleteProperty(visualViewport!, 'height');
+        visualViewport!.dispatchEvent(new Event('resize'));
+      });
+      await input.blur();
+      await expect(page.locator('.fs-typing')).toHaveCount(0);
+      await page.getByLabel('Exit fullscreen').tap();
+      await expect(page.locator('.inflix-ai-player-actions')).toBeVisible();
+      await expect(page.locator('.inflix-ai-camera')).toBeVisible();
+    });
   }
 });

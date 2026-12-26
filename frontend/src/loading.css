@@ -91,3 +91,19 @@ span.inflix-load.load-compact { pointer-events: none; }
   --size: 18px;
   white-space: nowrap;
 }
+
+.inflix-load.load-button {
+  --size: 18px;
+  display: inline-grid;
+  flex: none;
+  background: transparent;
+  vertical-align: middle;
+}
+.inflix-load.load-button .load-window .load-strip > svg {
+  color: #fff;
+  flex: none;
+}
+button:disabled:has(> .load-button) {
+  opacity: 1;
+  cursor: wait;
+}

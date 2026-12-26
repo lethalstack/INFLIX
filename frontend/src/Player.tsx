@@ -7,6 +7,7 @@ import {
   Camera,
   Sparkles,
   Film,
+  Gauge,
   Maximize2,
   Minimize2,
   Music2,
@@ -207,6 +208,19 @@ export default function Player({
   // iPhones can't put a page element in fullscreen, so the player covers the window instead.
   const [pinned, setPinned] = useState(false);
   const isFullscreen = nativeFullscreen || pinned;
+  const [turned, setTurned] = useState(false);
+  useEffect(() => {
+    const reset = () => setTurned(false);
+    reset();
+    if (!isFullscreen) return;
+    // Avoid a second quarter turn when the device itself rotates.
+    screen.orientation?.addEventListener('change', reset);
+    window.addEventListener('orientationchange', reset);
+    return () => {
+      screen.orientation?.removeEventListener('change', reset);
+      window.removeEventListener('orientationchange', reset);
+    };
+  }, [isFullscreen, room.currentId]);
   useEffect(() => onFullscreen?.(isFullscreen), [isFullscreen, onFullscreen]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -1358,6 +1372,21 @@ export default function Player({
       {controlsHidden && <div className="controls-wake" onPointerEnter={wake} />}
       <ReactionLayer fullscreen={isFullscreen} />
       {isFullscreen && overlay}
+      {isFullscreen && media && !audio && !controlsHidden && (
+        <button
+          className="fs-turn"
+          aria-label="Rotate video"
+          title="Rotate video"
+          aria-pressed={turned}
+          onClick={() => { wake(); setTurned(!turned); }}
+        >
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <rect x="3" y="5" width="10" height="17" rx="2.5" />
+            <path d="M7 19h2M12 2a9 9 0 0 1 9 9m-3-2 3 3 2-3.5" />
+          </svg>
+        </button>
+      )}
       {needsScreenshot && (
         <input
           ref={screenshotInput}
@@ -1379,12 +1408,12 @@ export default function Player({
         />
       )}
       <div
-        className={`player-screen ${audio ? 'audio-screen' : ''}`}
+        className={`player-screen ${isFullscreen && turned ? 'video-turned' : ''} ${audio ? 'audio-screen' : ''}`}
         onPointerMove={wake}
         onPointerDown={wake}
         onKeyDown={wake}
       >
-        {!aiOpen && (
+        {!aiOpen && !isFullscreen && (
           <div className="inflix-ai-player-actions">
             {aiButtonVisible && (
               <button
@@ -1425,7 +1454,7 @@ export default function Player({
           preload="auto"
           playsInline
           style={{
-            objectFit: displayMode === 'fill' ? 'cover' : 'contain',
+            objectFit: displayMode === 'fill' ? 'cover' : displayMode === 'original' ? 'scale-down' : 'contain',
             width: '100%',
             height: '100%',
             maxWidth: '100%',
@@ -1675,19 +1704,23 @@ export default function Player({
                 }
               />
               </div>
-              <select
-                className="speed-select"
-                aria-label="Playback speed for everyone"
-                value={playback.rate}
-                onChange={(e) => update({ rate: Number(e.target.value) })}
-                disabled={!canControl || !media}
-              >
-                {[0.5, 0.75, 1, 1.25, 1.5, 2].map((rate) => (
-                  <option key={rate} value={rate}>
-                    {rate}×
-                  </option>
-                ))}
-              </select>
+              <label className="playback-rate" title="Playback speed for everyone">
+                <Gauge aria-hidden="true" size={15} strokeWidth={1.8} />
+                <span aria-hidden="true">{playback.rate}×</span>
+                <select
+                  className="rate-picker"
+                  aria-label="Playback speed for everyone"
+                  value={playback.rate}
+                  onChange={(e) => update({ rate: Number(e.target.value) })}
+                  disabled={!canControl || !media}
+                >
+                  {[0.5, 0.75, 1, 1.25, 1.5, 2].map((rate) => (
+                    <option key={rate} value={rate}>
+                      {rate}×
+                    </option>
+                  ))}
+                </select>
+              </label>
               {qualities.length > 0 && (
                 <select
                   className="speed-select quality-select"
@@ -1707,20 +1740,22 @@ export default function Player({
                 </select>
               )}
               {(!embedded || !!videoId) && (
-                <select
-                  className="speed-select display-select"
-                  aria-label="Video display mode on this device"
-                  value={displayMode}
-                  onChange={(e) => {
-                    const mode = e.target.value as DisplayMode;
+                <button
+                  type="button"
+                  className="icon-button display-mode"
+                  aria-label={`Video display mode on this device: ${displayMode}`}
+                  title={`Video display mode: ${displayMode}`}
+                  onClick={() => {
+                    const mode = displayMode === 'fill' ? 'fit' : displayMode === 'fit' ? 'original' : 'fill';
                     setDisplayMode(mode);
                     engineRef.current?.setDisplayMode?.(mode);
                   }}
                 >
-                  <option value="fill">Fill</option>
-                  <option value="fit">Fit</option>
-                  <option value="original">Original</option>
-                </select>
+                  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                    <rect x="1.5" y="4" width="21" height="16" rx="3" opacity=".45" strokeWidth="1.4" />
+                    <rect className={displayMode} x="1.5" y="4" width="21" height="16" rx="3" strokeWidth="1.8" vectorEffect="non-scaling-stroke" />
+                  </svg>
+                </button>
               )}
               <button
                 className="icon-button"

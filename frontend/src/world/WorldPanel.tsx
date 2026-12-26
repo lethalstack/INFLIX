@@ -1,30 +1,39 @@
+import { swipeFeedback } from '../swipeFeedback';
+import type { WorldCache } from './WorldCache';
 import { useRoomBack } from '../useRoomBack';
 import { flushSync } from 'react-dom';
-import { type RefObject, useMemo, useLayoutEffect, useEffect, useRef, useState } from 'react';
-import { Compass, Film, UsersRound, Zap, Inbox, Layers, MessageCircle, UserRound } from 'lucide-react';
-import WorldSpace, { type Snapshot, preloadWorld, worldHeartbeat } from './WorldSpace';
+import { type RefObject, useLayoutEffect, useEffect, useRef, useState } from 'react';
+import { DiscoveryGlobe } from './DiscoveryGlobe';
+import { Film, UsersRound, Zap, UserRoundPlus, createLucideIcon, MessagesSquare, UserRound } from 'lucide-react';
+import WorldSpace, { preloadWorld, worldHeartbeat } from './WorldSpace';
 
 import './WorldPanel.css';
+
+const PostNote = createLucideIcon('PostNote', [
+  ['path', { d: 'M8 21H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v5', key: 'page' }],
+  ['path', { d: 'M8 2v2m4-2v2m4-2v2M8 9h8m-8 4h4', key: 'lines' }],
+  ['path', { d: 'M13 22v-3l6-6a1.5 1.5 0 0 1 2 0l1 1a1.5 1.5 0 0 1 0 2l-6 6z', key: 'pen' }],
+]);
 
 const sections = [
   {
     name: 'Discovery',
-    icon: Compass,
+    icon: DiscoveryGlobe,
     description: 'Find people who want to watch the same movies and series as you.',
   },
   {
     name: 'Requests',
-    icon: Inbox,
+    icon: UserRoundPlus,
     description: 'Review invitations you’ve received and follow requests you’ve sent.',
   },
   {
     name: 'My Posts',
-    icon: Layers,
+    icon: PostNote,
     description: 'Invite someone to watch with you. Each invitation lasts 24 hours.',
   },
   {
     name: 'Connections',
-    icon: MessageCircle,
+    icon: MessagesSquare,
     description: 'Chat privately with accepted partners and plan a time to watch.',
   },
   {
@@ -38,6 +47,7 @@ const welcomeSections = [...sections.slice(1), sections[0]];
 
 type Section = (typeof sections)[number];
 type Props = {
+  cache: WorldCache;
   roomCode: string;
   open: boolean;
   trigger: RefObject<HTMLButtonElement | null>;
@@ -56,6 +66,7 @@ const reveal = [
 
 export default function WorldPanel({
   roomCode,
+  cache,
   open,
   trigger,
   onExited,
@@ -68,7 +79,6 @@ export default function WorldPanel({
   const section = accountId ? chosen ?? sections[0] : null;
   const [reset, restart] = useState(0);
   const swipe = useRef<{ x: number; y: number } | null>(null);
-  const cache = useMemo(() => new Map<string, Snapshot>(), [accountId]);
   const pages = useRef<HTMLDivElement>(null);
   const [adjacent, preview] = useState<Section | null>(null);
   useEffect(() => {
@@ -102,7 +112,10 @@ export default function WorldPanel({
       settling.current = null;
       track.style.removeProperty('--drag');
       preview(null);
-      if (next) select(next);
+      if (next) {
+        select(next);
+        swipeFeedback();
+      }
     };
     if (!dx || matchMedia('(prefers-reduced-motion: reduce)').matches) return commit();
     const slides = Array.from(track.children).map((child) => {

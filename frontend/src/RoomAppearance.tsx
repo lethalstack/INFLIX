@@ -1,4 +1,4 @@
-import { Skeleton } from './Skeleton';
+import { ButtonLoading } from './Loading';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -487,7 +487,7 @@ function Settings({
                 disabled={busy || !modified}
                 onClick={() => perform(() => apply(draft))}
               >
-                {busy ? <Skeleton message="Applying theme…" /> : 'Apply'}
+                {busy ? <ButtonLoading message="Applying theme…" /> : 'Apply'}
               </button>
             </>
           )}

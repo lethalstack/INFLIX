@@ -1,10 +1,13 @@
+import { swipeFeedback } from './swipeFeedback';
+import { ButtonLoading } from './Loading';
 import { Skeleton } from './Skeleton';
 import RoomAppearance from './RoomAppearance';
 import { useRoomBack } from './useRoomBack';
 import "./WatchRoom.css";
+import { WorldCache } from './world/WorldCache';
 import WorldPanel from './world/WorldEntry';
 import WorldButton from './world/WorldButton';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useMemo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowRight,
@@ -19,7 +22,7 @@ import {
   LogIn,
   LogOut,
   PhoneOff,
-  MessageCircle,
+  MessagesSquare,
   Mic,
   MicOff,
   LockKeyhole,
@@ -61,7 +64,7 @@ import InstallPill from './InstallPill';
 // The four companion panels. Chat is open on arrival, beside the movie; the dock or the
 // panel's own tabs switch between them, and the dock's selected item closes the panel again.
 const panels = [
-  { id: 'chat', icon: MessageCircle, label: 'Chat' },
+  { id: 'chat', icon: MessagesSquare, label: 'Chat' },
   { id: 'video', icon: Video, label: 'Video' },
   { id: 'queue', icon: ListMusic, label: 'Queue' },
   { id: 'people', icon: Users, label: 'People' },
@@ -168,6 +171,7 @@ export default function WatchRoom({
   const canAdd = canControl || (connected && (room.queueAccess ?? []).includes(identity.id));
   const [panel, setPanel] = useState<PanelId | null>(null);
 
+  const worldCache = useMemo(() => new WorldCache(), [room.code, authUser?.id]);
   const [worldPhase, setWorldPhase] = useState<'closed' | 'open' | 'closing'>('closed');
   const worldOpen = worldPhase === 'open';
   const worldVisible = worldPhase !== 'closed';
@@ -208,25 +212,13 @@ export default function WatchRoom({
       const stage = root.querySelector<HTMLElement>('.watch-stage');
       const stageRect = stage?.getBoundingClientRect();
       const viewport = window.visualViewport;
-      const worldChat = root.querySelector('.ws-compose');
-      const typing = worldChat && viewport && viewport.scale === 1;
-      if (typing && window.scrollY) window.scrollTo(0, 0);
-      if (typing && stageRect) {
-        const inset = Math.max(0, stageRect.bottom - viewport.height + 6);
-        root.style.setProperty('--world-keyboard-bottom', inset + 'px');
-      }
-      const visibleBottom = typing ? viewport.height : viewport
+      const visibleBottom = viewport
         ? viewport.offsetTop + viewport.height
         : window.innerHeight;
       const stableBottom = root.getBoundingClientRect().bottom;
       const keyboardInset = Math.max(0, Math.round(stableBottom - visibleBottom));
       const keyboardOpen = keyboardInset > 120;
 
-      // Android can dismiss the keyboard without blurring the field.
-      if (!keyboardOpen && root.classList.contains('keyboard-open') &&
-          document.activeElement instanceof HTMLInputElement && worldChat?.contains(document.activeElement)) {
-        document.activeElement.blur();
-      }
       root.classList.toggle('keyboard-open', keyboardOpen);
       if (keyboardOpen && stageRect) {
         root.style.setProperty('--keyboard-panel-top', `${Math.round(stageRect.bottom + 12)}px`);
@@ -745,7 +737,7 @@ useEffect(() => {
       body.style.opacity = String(1 - Math.min(0.5, Math.abs(shown) / 400));
     }
   };
-  const swipeUp = () => {
+  const swipeUp = (event: React.PointerEvent<HTMLDivElement>) => {
     const s = swipe.current;
     swipe.current = null;
     if (!s || s.mode !== 'h' || !panel) return;
@@ -756,11 +748,12 @@ useEffect(() => {
     const target = s.dx < 0 ? i + 1 : i - 1;
     const flick = Math.abs(s.dx) / Math.max(1, Date.now() - s.at) > 0.45;
     const go = Math.abs(s.dx) > 56 || (Math.abs(s.dx) > 24 && flick);
-    if (go && target >= 0 && target < PANEL_ORDER.length) {
+    if (event.type === 'pointerup' && go && target >= 0 && target < PANEL_ORDER.length) {
       setSlide(s.dx < 0 ? 'next' : 'prev');
       clearTimeout(slideTimer.current);
       slideTimer.current = setTimeout(() => setSlide(''), 400);
       setPanel(PANEL_ORDER[target]);
+      swipeFeedback();
       return;
     }
     const body = panelBody();
@@ -1296,6 +1289,7 @@ useEffect(() => {
         />}
         {worldVisible && (
           <WorldPanel
+            cache={worldCache}
             roomCode={room.code}
             open={worldOpen}
             trigger={worldButton}
@@ -1760,7 +1754,7 @@ useEffect(() => {
             }
           >
             {call.busy ? (
-              <Skeleton message="Connecting…" />
+              <ButtonLoading message="Connecting…" />
             ) : call.mic ? (
               <Mic size={18} />
             ) : (
@@ -1922,7 +1916,7 @@ useEffect(() => {
                 }
               >
                 {busy ? (
-                  <Skeleton message="Adding to the queue…" />
+                  <ButtonLoading message="Adding to the queue…" />
                 ) : (
                   <>
                     <Upload size={17} />
@@ -1987,7 +1981,7 @@ useEffect(() => {
                 disabled={busy || !mediaFile || !fileKind(mediaFile)}
               >
                 {busy ? (
-                  <Skeleton message="Adding to the queue…" />
+                  <ButtonLoading message="Adding to the queue…" />
                 ) : (
                   <>
                     <Upload size={17} />

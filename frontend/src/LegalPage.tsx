@@ -115,7 +115,7 @@ const pages = {
       ],
       [
         'Room identity',
-        'Session storage uses inflix-identity to keep your guest name and participant credentials available when the tab reloads. Closing the tab normally clears this data, although browser session restoration can bring it back. Clearing it can affect your ability to rejoin as the same participant.',
+        'Session storage uses inflix-identity to keep your guest name and participant credentials available when the tab reloads. Closing the tab normally clears this data, although browser session restoration can bring it back. Mobile browsers save a room code and participant credentials under inflix-mobile-resume in local storage when you switch away. The installed app also refreshes this record while the room is active. Recovery is available for two minutes after the last save. Leaving the room clears the record. Expired records are removed the next time the app checks them. Clearing storage can affect your ability to rejoin as the same participant.',
       ],
       [
         'Saved preferences',

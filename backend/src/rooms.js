@@ -173,7 +173,7 @@ export const positionAt = (playback, now = Date.now()) =>
 export function attachRooms(
   io,
   {
-    graceMs = 90_000,
+    graceMs = 120_000,
     callGraceMs = 15_000,
     emptyMs = EMPTY_MS,
     aiSessions = null,

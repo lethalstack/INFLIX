@@ -1,3 +1,5 @@
+import type { WorldCache } from './WorldCache';
+import { ButtonLoading } from '../Loading';
 import { Skeleton } from '../Skeleton';
 import { flushSync } from 'react-dom';
 import { generateUUID } from '../lib';
@@ -88,7 +90,7 @@ export type Snapshot = {
   messages?: Message[];
 };
 type Props = {
-  cache: Map<string, Snapshot>;
+  cache: WorldCache;
   preview?: boolean;
   section: string;
   account: string;
@@ -145,12 +147,17 @@ class ReadCooldown extends Error {
   }
 }
 
+class WorldAccessError extends Error {}
+
 async function api(account: string, action: string, fields: Fields = {}) {
   const res = await fetch('/api/world', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ...fields, action, account }),
+    signal: action === 'view' ? AbortSignal.timeout?.(15000) : undefined,
   });
+  if (res.status === 401 || res.status === 403)
+    throw new WorldAccessError('Sign in again to continue.');
   if (res.status === 429 && action === 'view')
     throw new ReadCooldown(Math.max(1, Number(res.headers.get('Retry-After')) || 10) * 1000);
   if (res.status === 404) throw new Error('World is unavailable on this server.');
@@ -329,12 +336,11 @@ function Photo({
   );
 }
 
-export async function preloadWorld(account: string, section: string, cache: Map<string, Snapshot>, sent = false) {
+export async function preloadWorld(account: string, section: string, cache: WorldCache, sent = false) {
   const key = sent ? 'Requests:sent' : section;
   if (cache.has(key)) return;
   try {
-    const snapshot = await api(account, 'view', { section, offset: 0, sent });
-    if (!cache.has(key)) cache.set(key, snapshot);
+    await cache.load(key, () => api(account, 'view', { section, offset: 0, sent }));
   } catch {
     /* The active page handles retries and errors. */
   }
@@ -442,6 +448,48 @@ export default function WorldSpace({ account, section, room, description, cache,
     },
   );
   const end = useRef<HTMLDivElement>(null);
+  // Anchor the thread to the visible part of the stage, including when a
+  // mobile browser pans the visual viewport to reveal the focused field.
+  useEffect(() => {
+    const field = input.current;
+    const panel = field?.closest<HTMLElement>('.world-panel');
+    const stage = panel?.closest<HTMLElement>('.watch-stage');
+    const viewport = window.visualViewport;
+    if (!field || !panel || !stage || !viewport || preview) return;
+    let frame = 0;
+    const measure = () => {
+      const bounds = stage.getBoundingClientRect();
+      const top = Math.max(0, viewport.offsetTop - bounds.top);
+      const bottom = Math.max(0, bounds.bottom - viewport.offsetTop - viewport.height);
+      const wasOpen = panel.classList.contains('world-typing');
+      const open = viewport.scale === 1 && window.innerHeight - viewport.height > 80;
+      panel.classList.toggle('world-typing', open);
+      panel.style.setProperty('--thread-top', (open ? Math.round(top) : 0) + 'px');
+      panel.style.setProperty('--thread-bottom', (open ? Math.round(bottom) : 0) + 'px');
+      if (wasOpen && !open && document.activeElement === field && viewport.scale === 1)
+        field.blur();
+    };
+    const schedule = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    };
+    const observer = new ResizeObserver(schedule);
+    observer.observe(stage);
+    measure();
+    viewport.addEventListener('scroll', schedule);
+    viewport.addEventListener('resize', schedule);
+    window.addEventListener('resize', schedule);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      viewport.removeEventListener('scroll', schedule);
+      viewport.removeEventListener('resize', schedule);
+      window.removeEventListener('resize', schedule);
+      panel.classList.remove('world-typing');
+      panel.style.removeProperty('--thread-top');
+      panel.style.removeProperty('--thread-bottom');
+    };
+  }, [chat, profile, preview]);
   const latest = data?.messages?.at(-1);
   const last = latest?.connection === chat ? latest.id : undefined;
   useEffect(() => {
@@ -460,22 +508,24 @@ export default function WorldSpace({ account, section, room, description, cache,
     let active = true,
       timer: number,
       delta = 0;
+    let currentView = loadedView === viewKey;
     async function load() {
       let delay = chat ? 6000 : 45000;
       try {
-        const next = await api(account, 'view', {
+        const fetchPage = () => api(account, 'view', {
           section,
           id: chat,
           search,
           offset: section === 'Connections' && !chat ? listPage : offset,
           sent,
         });
+        const next = !chat && !offset && !listPage && !search
+          ? await cache.load(sent ? 'Requests:sent' : section, fetchPage, revision > 0)
+          : await fetchPage();
         if (!active) return;
         delta = next.now - Date.now();
         tick(next.now);
         setOffline('');
-        if (!chat && !offset && !listPage && !search)
-          cache.set(sent ? 'Requests:sent' : section, next);
         if (!chat) setInbox(next);
         else {
           // Keep the back-swipe preview current without waiting for a second inbox request.
@@ -496,6 +546,7 @@ export default function WorldSpace({ account, section, room, description, cache,
               ? prev.filter((m) => !next.messages?.some((saved) => saved.id === m.id))
               : prev,
           );
+        currentView = true;
         setData(next);
         setLoadedView(viewKey);
         if (profile && !next.people[profile]) visit('');
@@ -510,8 +561,17 @@ export default function WorldSpace({ account, section, room, description, cache,
             delay = e.delay;
             return;
           }
-          setData(undefined);
-          setOffline(e instanceof Error ? e.message : 'Unable to refresh World.');
+          if (e instanceof WorldAccessError) {
+            cache.clear();
+            setInbox(undefined);
+            setData(undefined);
+          } else if (!currentView || chat) {
+            setData(undefined);
+          }
+          delay = 6000;
+          setOffline(e instanceof TypeError || !(e instanceof Error) || e.name === 'TimeoutError'
+            ? 'Unable to refresh World. Retrying…'
+            : e.message);
         }
       } finally {
         if (active) timer = window.setTimeout(load, delay);
@@ -556,6 +616,10 @@ export default function WorldSpace({ account, section, room, description, cache,
     setError('');
     try {
       await api(account, action, { ...fields, id });
+      if (action === 'save' || action === 'close') cache.delete('My Posts');
+      if (action === 'hide') cache.delete('Discovery');
+      if (action === 'profile') cache.delete('My Profile');
+      if (action === 'remove' || action === 'accept') cache.delete('Connections');
       if (action === 'interest' || action === 'clearRequests') cache.delete('Requests:sent');
       if (action === 'clearRequests') {
         cache.delete(section);
@@ -1020,7 +1084,7 @@ export default function WorldSpace({ account, section, room, description, cache,
               </button>
               <button className="primary" disabled={busy || finding}>
                 {busy || finding ? (
-                  <Skeleton message={finding ? 'Finding poster…' : 'Saving…'} />
+                  <ButtonLoading message={finding ? 'Finding poster…' : 'Saving…'} />
                 ) : editing === 'new' ? 'Publish' : 'Save changes'}
               </button>
             </div>
@@ -1137,7 +1201,7 @@ export default function WorldSpace({ account, section, room, description, cache,
                           Connected
                         </>
                       ) : interested === p.id ? (
-                        <Skeleton message="Sending request…" />
+                        <ButtonLoading message="Sending request…" />
                       ) : p.pending ? (
                         'Requested'
                       ) : (
@@ -1170,7 +1234,7 @@ export default function WorldSpace({ account, section, room, description, cache,
                     clearDialog(true);
                   }}
                 >
-                  {pendingAction?.action === 'clearRequests' ? <Skeleton message="Clearing requests…" /> : 'Clear all'}
+                  {pendingAction?.action === 'clearRequests' ? <ButtonLoading message="Clearing requests…" /> : 'Clear all'}
                 </button>
               </div>
             )}
@@ -1189,7 +1253,7 @@ export default function WorldSpace({ account, section, room, description, cache,
                   </strong>
                   <div className="ws-actions">
                     {pendingAction?.id === r.id ? (
-                      <Skeleton message="Updating request…" />
+                      <ButtonLoading message="Updating request…" />
                     ) : status !== 'Pending' ? (
                       <span className="ws-state" data-approved={status === 'Accepted'}>
                         {status === 'Accepted' ? 'Approved' : status}
@@ -1365,6 +1429,9 @@ export default function WorldSpace({ account, section, room, description, cache,
                           <small>Messages disappear after 24 hours.</small>
                           <form
                             className="ws-compose"
+                            onMouseDown={(e) => {
+                              if ((e.target as Element).closest('button')) e.preventDefault();
+                            }}
                             onSubmit={(e) => {
                               e.preventDefault();
                               if (!draft.trim()) return;
@@ -1440,6 +1507,7 @@ export default function WorldSpace({ account, section, room, description, cache,
                             <input
                               ref={input}
                               readOnly={busy}
+                              enterKeyHint="send"
                               aria-label="Private message"
                               placeholder="Write a message"
                               maxLength={1500}

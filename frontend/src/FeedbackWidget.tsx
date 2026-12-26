@@ -1,4 +1,4 @@
-import { Skeleton } from './Skeleton';
+import { ButtonLoading } from './Loading';
 
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
@@ -225,7 +225,7 @@ export default function FeedbackWidget({ inline = false }: { inline?: boolean } 
                         message.trim().length < 5
                       }
                     >
-                      {status === 'sending' ? <Skeleton message="Sending feedback…" /> : 'Send'}
+                      {status === 'sending' ? <ButtonLoading message="Sending feedback…" /> : 'Send'}
 
                       {status !== 'sending' && <Send size={14} />}
                     </button>

@@ -54,7 +54,7 @@ export async function attachRedisRooms(
   io,
   {
     redisUrl = process.env.REDIS_URL || process.env.KV_URL,
-    graceMs = 90_000,
+    graceMs = 120_000,
     callGraceMs = 15_000,
     emptyMs = EMPTY_MS,
     RedisClass = Redis,

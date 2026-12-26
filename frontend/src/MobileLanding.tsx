@@ -1,4 +1,4 @@
-import { Skeleton } from './Skeleton';
+import { ButtonLoading } from './Loading';
 import './LandingParallax.css';
 import './MobileLanding.css';
 import {
@@ -713,7 +713,7 @@ export default function MobileLanding({
                   {feedbackError && <p className="m-feedback-error" role="alert">{feedbackError}</p>}
                   <div className="m-feedback-actions">
                     <button type="submit" className="m-feedback-submit" disabled={feedbackStatus === 'sending' || feedbackMessage.trim().length < 5}>
-                      {feedbackStatus === 'sending' ? <Skeleton message="Sending feedback…" /> : 'Send'}
+                      {feedbackStatus === 'sending' ? <ButtonLoading message="Sending feedback…" /> : 'Send'}
                       {feedbackStatus !== 'sending' && <Send size={13} />}
                     </button>
                     <button type="button" className="m-feedback-skip" onClick={closeFeedback}>Cancel</button>
@@ -768,7 +768,7 @@ export default function MobileLanding({
             <div className="l-actions">
               <Actions onCreate={onCreate} onJoin={onJoin} />
             </div>
-  <small className="landing-caption">Made for absolute entertainment.</small>
+  <small className="landing-caption">Made for Absolute Entertainment.</small>
             <div className="l-hero-trust" aria-label="INFLIX benefits">
               <span>No sign-up needed</span>
               <i aria-hidden="true" />

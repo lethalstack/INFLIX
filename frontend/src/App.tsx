@@ -1,5 +1,5 @@
-import { Skeleton } from './Skeleton';
-import { Loading, ConnectionScreen } from './Loading';
+import { forgetResume, saveResume } from './roomResume';
+import { ButtonLoading, Loading, ConnectionScreen } from './Loading';
 import { handleRoomBack, useRoomBack } from './useRoomBack';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, Info, Copy, Link2, Users } from 'lucide-react';
@@ -205,7 +205,7 @@ function EntryScreen({
               disabled={busy || !connected}
             >
               {!connected ? (
-                <Skeleton message="Connecting…" />
+                <ButtonLoading message="Connecting…" />
               ) : (
                 <>
                   {create ? 'Create my room' : 'Let me in'}
@@ -396,6 +396,17 @@ export default function App() {
   }, [room?.code, connected, myPhoto, accountPhoto]);
   const activeCode = useRef('');
   const identityRef = useRef(identity);
+  // An installed app can be killed before the browser delivers pagehide.
+  useEffect(() => {
+    if (!isInstalledPWA || !room?.code || !connected) return;
+    const checkpoint = () => {
+      if (document.visibilityState === 'visible' && activeCode.current === room.code)
+        saveResume(room.code, identity);
+    };
+    checkpoint();
+    const timer = window.setInterval(checkpoint, 15_000);
+    return () => window.clearInterval(timer);
+  }, [isInstalledPWA, room?.code, connected, identity]);
   // Where the landing was scrolled when an entry page opened, so Back can
   // hand it back untouched.
   const scrollMemo = useRef(0);
@@ -493,6 +504,7 @@ export default function App() {
               continue;
             }
 
+            forgetResume(identityRef.current.id);
             activeCode.current = '';
             setRoom(null);
             setScreen('join');
@@ -513,10 +525,22 @@ export default function App() {
       setVerifyingRoom(false);
     };
 
+    const background = () => {
+      if (activeCode.current) saveResume(activeCode.current, identityRef.current);
+    };
     let probe = 0;
     const recover = (event: Event) => {
       const ticket = ++probe;
-      if (disposed || document.visibilityState !== 'visible' || !navigator.onLine) return;
+      if (disposed) return;
+      if (document.visibilityState !== 'visible') {
+        if (event.type === 'visibilitychange') background();
+        return;
+      }
+      if (activeCode.current) {
+        if (isStandaloneApp()) background();
+        else forgetResume(identityRef.current.id);
+      }
+      if (!navigator.onLine) return;
       // A scheduled reconnect may still be backing off after the phone wakes.
       if (!socket.connected) {
         socket.connect();
@@ -571,6 +595,7 @@ export default function App() {
     const ended = ({ message }: { message: string }) => {
       generation++;
       restoring = false;
+      forgetResume(identityRef.current.id);
       activeCode.current = '';
       setRoom(null);
       setScreen(null);
@@ -588,6 +613,8 @@ export default function App() {
     socket.on('playback:state', played);
     socket.on('room:ended', ended);
     document.addEventListener('visibilitychange', recover);
+    document.addEventListener('freeze', background);
+    window.addEventListener('pagehide', background);
     window.addEventListener('pageshow', recover);
     window.addEventListener('online', recover);
     socket.connect();
@@ -595,6 +622,8 @@ export default function App() {
       disposed = true;
       generation++;
       document.removeEventListener('visibilitychange', recover);
+      document.removeEventListener('freeze', background);
+      window.removeEventListener('pagehide', background);
       window.removeEventListener('pageshow', recover);
       window.removeEventListener('online', recover);
       socket.io.off('reconnect_attempt', retrying);
@@ -674,6 +703,7 @@ export default function App() {
     }
   }
   async function leave() {
+    forgetResume(identityRef.current.id);
     activeCode.current = '';
     setRoom(null);
     setScreen(null);
@@ -697,6 +727,7 @@ export default function App() {
       throw new Error('Could not log out. Please try again.');
     }
 
+    forgetResume(identityRef.current.id);
     setAuthUser(null);
     notify('You have been logged out.', 'success');
   }

@@ -14,6 +14,14 @@ const Reel = memo(function Reel() {
   );
 });
 
+export function ButtonLoading({ message }: { message: string }) {
+  return (
+    <span className="inflix-load load-button" role="status" aria-label={message}>
+      <Reel />
+    </span>
+  );
+}
+
 export function Loading({
   message,
   mode = 'screen',

@@ -613,7 +613,7 @@ useEffect(() => {
   <div className="l-actions">
     <Actions onCreate={onCreate} onJoin={onJoin} />
   </div>
-  <small className="landing-caption">Made for absolute entertainment.</small>
+  <small className="landing-caption">Made for Absolute Entertainment Without Boundaries.</small>
 
   <div className="l-hero-benefits">
     <div className="l-benefit">

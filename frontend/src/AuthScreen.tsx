@@ -1,4 +1,4 @@
-import { Skeleton } from './Skeleton';
+import { ButtonLoading } from './Loading';
 
 import { ChevronLeft } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
@@ -566,7 +566,7 @@ export default function AuthScreen({
             disabled={busy || ((isVerify || isReset) && code.length !== 6)}
           >
             {busy
-              ? <Skeleton message="Please wait…" />
+              ? <ButtonLoading message="Please wait…" />
               : isLogin
                 ? 'Sign in'
                 : isSignup

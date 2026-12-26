@@ -1,5 +1,6 @@
-import { useEffect, useState, type CSSProperties } from 'react';
-import { Sofa, LogOut } from 'lucide-react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { Modal } from './components';
+import { ArrowRight, Sofa, LogOut } from 'lucide-react';
 import { useLockScroll } from './useLockScroll';
 import './MobileHome.css';
 
@@ -114,13 +115,33 @@ export default function MobileHome({
   const [logoutBusy, setLogoutBusy] = useState(false);
   const [accountError, setAccountError] = useState('');
 
+  const account = useRef<HTMLDivElement>(null);
+  const [confirmLogout, setConfirmLogout] = useState(false);
+  useEffect(() => {
+    if (!accountOpen) return;
+    const dismiss = (event: Event) => {
+      if (!account.current?.contains(event.target as Node)) setAccountOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setAccountOpen(false);
+    };
+    document.addEventListener('pointerdown', dismiss, true);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss, true);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [accountOpen]);
+  const cancelLogout = () => {
+    if (!logoutBusy) setConfirmLogout(false);
+  };
   const handleLogout = async () => {
     if (!onAccountLogout || logoutBusy) return;
     setLogoutBusy(true);
     setAccountError('');
     try {
       await onAccountLogout();
-      setAccountOpen(false);
+      setConfirmLogout(false);
     } catch (error) {
       setAccountError(error instanceof Error ? error.message : 'Could not log out. Please try again.');
     } finally {
@@ -134,7 +155,7 @@ export default function MobileHome({
       <div className="inflix-home__inner">
         <header className="inflix-home__header">
           <a className="inflix-home__brand" href="/" aria-label="INFLIX home">INFLIX</a>
-          <div className="inflix-home__account">
+          <div className="inflix-home__account" ref={account}>
             {authUser ? (
               <>
                 <button
@@ -156,10 +177,12 @@ export default function MobileHome({
                       <strong>Hi, {(authUser.displayName || '').trim().split(/\s+/)[0] || 'there'}</strong>
                       <span>Good to see you again.</span>
                     </div>
-                    {accountError && <p role="alert">{accountError}</p>}
-                    <button type="button" onClick={handleLogout} disabled={logoutBusy}>
+                    <button type="button" onClick={() => {
+                      setAccountOpen(false);
+                      setConfirmLogout(true);
+                    }}>
                       <LogOut size={16} />
-                      <span>{logoutBusy ? 'Logging out…' : 'Log out'}</span>
+                      <span>Log out</span>
                     </button>
                   </div>
                 )}
@@ -231,8 +254,22 @@ export default function MobileHome({
     I'm in, let's go
   </button>
 </section>
-        <footer className="inflix-home__footer">Made for watching together.</footer>
+        <footer className="inflix-home__footer">Made for Absolute Entertainment.</footer>
       </div>
+      {confirmLogout && authUser && (
+        <Modal title="Heading out?" subtitle="Log out of INFLIX on this device?"
+          className="leave-room-modal" showSymbol={false} onClose={cancelLogout}>
+          {accountError && <p role="alert">{accountError}</p>}
+          <div className="confirm-actions">
+            <button className="button secondary" disabled={logoutBusy} onClick={cancelLogout}>
+              Stay a little longer
+            </button>
+            <button className="button primary" disabled={logoutBusy} onClick={handleLogout}>
+              {logoutBusy ? 'Logging out…' : 'Log out'} <ArrowRight size={16} />
+            </button>
+          </div>
+        </Modal>
+      )}
     </main>
   );
 }

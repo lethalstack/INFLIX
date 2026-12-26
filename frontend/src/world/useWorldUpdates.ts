@@ -14,6 +14,7 @@ export function useWorldUpdates(
     let failures = 0;
     let connectedBefore = false;
     function update() {
+      if (document.hidden) return;
       clearTimeout(pending);
       pending = window.setTimeout(() => refresh((n) => n + 1), section === 'Connections' ? 0 : 60);
     }
@@ -23,12 +24,15 @@ export function useWorldUpdates(
       const cancel = () => stream.abort();
       signal.addEventListener('abort', cancel);
       try {
+        // A silent connection can stall before response headers arrive.
+        watchdog = window.setTimeout(cancel, 35000);
         const response = await fetch('/api/world', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ action: 'listen', account, section }),
           signal: stream.signal,
         });
+        clearTimeout(watchdog);
         if (response.status === 429)
           retryAfter = (Number(response.headers.get('Retry-After')) || 10) * 1000;
         if (
