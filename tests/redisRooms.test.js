@@ -58,6 +58,10 @@ test('Redis shares room state and Socket.IO events across independent servers', 
     assert.equal(joined.ok, true, joined.error);
     assert.equal(joined.room.participants.length, 2);
     assert.equal(JSON.stringify(joined.room).includes(hostIdentity.token), false);
+    assert.equal((await emit(guest, 'room:theme', { name: 'Indigo' })).ok, false);
+    const themed = next(guest, 'room:state');
+    assert.equal((await emit(host, 'room:theme', { name: 'Indigo' })).ok, true);
+    assert.equal((await themed).theme.name, 'Indigo');
     for (const emoji of emojis) {
       const incoming = next(host, 'reaction');
       assert.equal((await emit(guest, 'reaction:send', { emoji })).ok, true);

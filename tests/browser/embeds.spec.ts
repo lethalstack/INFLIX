@@ -16,7 +16,7 @@ test('a Vimeo link plays in its embedded player, in sync for everyone', async ({
 }) => {
   test.setTimeout(120_000);
   await page.goto('/');
-  await page.getByRole('main').getByRole('button', { name: 'Create a room', exact: true }).click();
+  await page.getByRole('main').getByRole('button', { name: 'Let’s hang out', exact: true }).click();
   await page.getByLabel('Your name').fill('Asha');
   await page.getByRole('button', { name: 'Create my room' }).click();
   await expect(page).toHaveURL(/\/room\/[A-Z2-9]{6}$/);
@@ -68,7 +68,7 @@ test.describe('touch playback', () => {
         return route.fulfill({ contentType: 'text/html', body: 'Frame ready' });
       });
       await page.goto('/');
-      await page.getByRole('main').getByRole('button', { name: 'Create a room', exact: true }).click();
+      await page.getByRole('main').getByRole('button', { name: 'Let’s hang out', exact: true }).click();
       await page.getByLabel('Your name').fill('Asha');
       await page.getByRole('button', { name: 'Create my room' }).click();
       await page.getByRole('button', { name: 'Dive IN' }).click();

@@ -68,6 +68,14 @@ export async function worldAction(user, input, clock = Date.now) {
         const details = { name: field(input.name, 40) };
         for (const key of ['bio', 'preferences', 'languages', 'genres', 'favourites'])
           details[key] = field(input[key], 160, true);
+        for (const key of ['social', 'social2']) {
+          const link = field(input[key], 300, true, true);
+          if (!link) continue;
+          const url = URL.canParse(link) && new URL(link);
+          requireValue(url && url.protocol === 'https:' && !url.username && !url.password && url.href.length <= 300,
+            'Enter a valid https:// profile link.');
+          details[key] = url.href;
+        }
         details.country = field(input.country, 2, true).toUpperCase();
         requireValue(
           !details.country || (/^[A-Z]{2}$/.test(details.country) && regions.of(details.country)),
@@ -91,7 +99,7 @@ export async function worldAction(user, input, clock = Date.now) {
           title,
           field(input.genre, 40),
           field(input.language, 40),
-          field(input.invitation, 500),
+          field(input.invitation, 200),
           field(input.preferred, 60, true),
           validPoster(input.poster) ? input.poster : image(input.poster),
         ];
@@ -168,6 +176,17 @@ export async function worldAction(user, input, clock = Date.now) {
         }
         break;
       }
+      case 'clearRequests': {
+        requireValue(['incoming', 'outgoing', 'both'].includes(input.scope));
+        await run(
+          `INSERT OR IGNORE INTO world_request_history_hidden(user,request)
+           SELECT ?,r.id FROM world_requests r JOIN world_posts p ON p.id=r.post
+           WHERE (p.owner=? AND ?<>'outgoing') OR (r.sender=? AND ?<>'incoming')`,
+          user, user, input.scope, user, input.scope,
+        );
+        result.audience = { users: [user], sections: ['Requests'] };
+        break;
+      }
       case 'accept':
       case 'decline':
       case 'cancel': {
@@ -217,11 +236,13 @@ export async function worldAction(user, input, clock = Date.now) {
       }
       case 'send': {
         await member();
+        if (input.nonce !== undefined)
+          requireValue(typeof input.nonce === 'string' && /^[a-f0-9-]{36}$/i.test(input.nonce));
         const room = input.room || null;
         requireValue(!room || (typeof room === 'string' && /^[A-Z0-9]{6}$/.test(room)));
         await run(
           'INSERT INTO world_messages VALUES(?,?,?,?,?,?,?)',
-          randomUUID(),
+          input.nonce ? user + ':' + input.nonce : randomUUID(),
           id,
           user,
           room ? 'Join my watch room' : field(input.body, 1500, false, true),
@@ -263,8 +284,10 @@ export async function worldAction(user, input, clock = Date.now) {
             `SELECT r.id,r.sender,p.owner,p.title,p.expires_at,
             CASE WHEN status='Pending' AND (closed=1 OR expires_at<=?) THEN 'Expired' ELSE status END status
             FROM world_requests r JOIN world_posts p ON p.id=r.post WHERE ${input.sent === true ? 'sender' : 'owner'}=?
+            AND NOT EXISTS (SELECT 1 FROM world_request_history_hidden h WHERE h.user=? AND h.request=r.id)
             ORDER BY r.created_at DESC,r.id LIMIT 13 OFFSET ?`,
             now,
+            user,
             user,
             offset,
           );

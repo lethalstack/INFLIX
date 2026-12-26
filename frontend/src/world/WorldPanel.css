@@ -79,17 +79,15 @@
   font-size: 13px;
   gap: 7px;
 }
-.world-nav button:hover {
-  background: #ffffff0d;
-  color: white;
+@media (hover: hover) and (pointer: fine) {
+  .world-nav button:not([aria-current]):hover { color: white; }
 }
 .world-nav button[aria-current] {
   background: transparent;
   box-shadow: none;
   color: white;
 }
-.world-nav button[aria-current] svg,
-.world-nav button:is(:hover, :focus-visible) svg:first-child {
+.world-nav button[aria-current] svg {
   color: var(--rm-red);
 }
 .world-panel button:focus-visible {
@@ -163,7 +161,7 @@
 }
 
 .world-panel:has(.world-welcome) {
-  background: radial-gradient(ellipse at 30% 15%, #12141a, transparent 48%), #08090d;
+  background: #08090d;
 }
 .world-welcome h2 {
   margin: 0;
@@ -220,8 +218,7 @@
 .world-welcome .world-nav button:last-child {
   grid-column: 1 / -1;
   justify-self: center;
-  width: 62%;
-  margin-top: 10px;
+  width: calc(50% - 5px);
   font-weight: 600;
 }
 .world-welcome .world-nav button:last-child svg {
@@ -255,7 +252,7 @@
   }
 }
 @container world (max-height:410px) {
-  .world-benefits, .world-welcome h2 span { display: none; }
+  .world-benefits { display: none; }
   .world-welcome .world-nav { display: flex; flex-wrap: wrap; }
   .world-welcome .world-nav button:last-child { width: auto; margin: 0; }
   .world-welcome h2 {
@@ -281,3 +278,39 @@
     min-height: 32px;
   }
 }
+
+@container world (min-width: 760px) and (min-height: 411px) {
+  .world-welcome { width: min(90%, 880px); padding-top: clamp(24px, 7cqh, 58px); }
+  .world-welcome h2 {
+    gap: 16px;
+    font-size: clamp(32px, 3.5cqw, 44px);
+    letter-spacing: -.05em;
+  }
+  .world-welcome h2 svg { width: 54px; justify-self: end; }
+  .world-welcome h2 span { justify-self: start; }
+  .world-benefits span + span { border: 0; }
+  .world-welcome p { font-size: 17px; }
+  .world-benefits { margin: 26px auto 40px; }
+  .world-welcome .world-nav {
+    max-width: 790px;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  .world-welcome .world-nav button:last-child {
+    grid-column: 1;
+    grid-row: 1;
+    width: 100%;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .world-inner .world-nav button:hover { background: #ffffff12; color: white; }
+  .world-panel .world-nav button:hover svg { color: var(--rm-red); }
+}
+.world-panel .world-nav button:focus-visible svg { color: var(--rm-red); }
+.world-login {margin:auto;width:min(90vw,340px);padding:24px;border:none;border-radius:22px;background:#15161b;color:white;text-align:center}
+.world-login::backdrop {background:#000a}
+.world-login h3 {margin:0;font-size:19px}
+.world-login p {margin:10px auto 20px;font-size:14px;color:#b8bbc3}
+.world-login button {padding:9px 18px;border-radius:99px;background:#ffffff12;color:white}
+.world-login button:last-child {margin-left:10px;background:var(--crimson)}
+.world-login button:hover {filter:brightness(1.15)}

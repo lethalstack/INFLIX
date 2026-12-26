@@ -12,11 +12,13 @@ export function useWorldUpdates(
     const { signal } = controller;
     let retry: number, pending: number, watchdog: number;
     let failures = 0;
+    let connectedBefore = false;
     function update() {
       clearTimeout(pending);
-      pending = window.setTimeout(() => refresh((n) => n + 1), 60);
+      pending = window.setTimeout(() => refresh((n) => n + 1), section === 'Connections' ? 0 : 60);
     }
     async function listen() {
+      let retryAfter = 0;
       const stream = new AbortController();
       const cancel = () => stream.abort();
       signal.addEventListener('abort', cancel);
@@ -27,6 +29,8 @@ export function useWorldUpdates(
           body: JSON.stringify({ action: 'listen', account, section }),
           signal: stream.signal,
         });
+        if (response.status === 429)
+          retryAfter = (Number(response.headers.get('Retry-After')) || 10) * 1000;
         if (
           !response.ok ||
           !response.body ||
@@ -44,8 +48,11 @@ export function useWorldUpdates(
           buffer += decoder.decode(value, { stream: true });
           const lines = buffer.split('\n');
           buffer = lines.pop()!;
-          if (lines.includes('ready')) failures = 0;
-          if (lines.includes('change') || lines.includes('ready')) update();
+          if (lines.includes('change') || (connectedBefore && lines.includes('ready'))) update();
+          if (lines.includes('ready')) {
+            connectedBefore = true;
+            failures = 0;
+          }
         }
       } catch {
         failures++;
@@ -53,10 +60,10 @@ export function useWorldUpdates(
         clearTimeout(watchdog);
         signal.removeEventListener('abort', cancel);
         if (!signal.aborted)
-          retry = window.setTimeout(listen, Math.min(15000, 500 * 2 ** Math.min(failures, 5)));
+          retry = window.setTimeout(listen, retryAfter || Math.min(15000, 1000 * 2 ** Math.min(failures, 4)));
       }
     }
-    void listen();
+    retry = window.setTimeout(listen, 180);
     document.addEventListener('visibilitychange', update);
     window.addEventListener('online', update);
     return () => {

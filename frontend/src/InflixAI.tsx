@@ -1,3 +1,4 @@
+import { Skeleton } from './Skeleton';
 import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type TransitionEvent } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -394,7 +395,9 @@ function IzoConversation({
   const [sharedLoading, setSharedLoading] = useState(false);
   const [modeToast, setModeToast] = useState('');
   const modeToastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Scoped to this room and participant by IzoConversation's key.
   const privateMessages = useRef<Message[]>([]);
+  const roomMessages = useRef<Message[]>([]);
   const sharedVersion = useRef(-1);
   const privateVersion = useRef(-1);
   const scheduleRecovery = useRef<(() => void) | null>(null);
@@ -493,6 +496,12 @@ function IzoConversation({
 
     return () => cancelAnimationFrame(frame);
   }, [messages, loading, phase, streamPreview]);
+
+  // Position a restored thread before paint, without scrolling through its history.
+  useLayoutEffect(() => {
+    const list = messagesContainerRef.current;
+    if (list) list.scrollTop = list.scrollHeight;
+  }, [sharedMode]);
 
   const mode = sharedMode ? 'shared' : 'private';
   const outbox = sharedMode ? pendingSharedMessages : pendingPrivateMessages;
@@ -1162,18 +1171,13 @@ const switchAiMode = () => {
   const nextShared = !sharedMode;
   shouldAutoScroll.current = true;
 
-  if (sharedMode) {
-  setSharedMode(false);
-  setSharedLoading(false);
-  setMessages(privateMessages.current);
-} else {
-  setSharedLoading(true);
-    privateMessages.current = messages;
-    sharedVersion.current = -1;
-    setSharedMode(true);
-    setMessages(pendingSharedMessages.current);
-    if (image) removeImage();
-  }
+  // Keep the last conversation visible while its history refreshes.
+  const leaving = sharedMode ? roomMessages : privateMessages;
+  leaving.current = messages;
+  setMessages(nextShared ? roomMessages.current : privateMessages.current);
+  setSharedLoading(nextShared);
+  setSharedMode(nextShared);
+  if (nextShared && image) removeImage();
 
   setModeToast(nextShared ? 'Switched to Room' : 'Switched to Private');
 
@@ -1466,7 +1470,7 @@ const switchAiMode = () => {
 
           <main className="inflix-ai-conversation">
             <div className="inflix-ai-messages" ref={messagesContainerRef} onScroll={(event) => { const element = event.currentTarget; shouldAutoScroll.current = element.scrollHeight - element.scrollTop - element.clientHeight < 120; }}>
-              {messages.length === 0 && !sharedLoading ? (
+              {messages.length === 0 ? (
                 <div className="inflix-ai-welcome">
                   <h2>Ask anything.</h2>
                   <p>Curious about a scene, a character or something you spotted? Bring it here.</p>
@@ -1563,7 +1567,7 @@ const switchAiMode = () => {
                       allowLinks={false}
                     />
                   ) : (
-                    <span>IZO is thinking...</span>
+                    <Skeleton shape="reply" message="IZO is thinking…" />
                   )}
                 </div>
               )}

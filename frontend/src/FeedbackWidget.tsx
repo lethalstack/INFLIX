@@ -1,3 +1,4 @@
+import { Skeleton } from './Skeleton';
 
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
@@ -18,7 +19,7 @@ const categories = [
   { id: 'other' as const, label: 'Other', icon: MessageCircle },
 ];
 
-export default function FeedbackWidget() {
+export default function FeedbackWidget({ inline = false }: { inline?: boolean } = {}) {
   const [open, setOpen] = useState(false);
   const [showTrigger, setShowTrigger] = useState(false);
   const [category, setCategory] = useState<FeedbackCategory>('other');
@@ -30,12 +31,13 @@ export default function FeedbackWidget() {
 
   // Show the feedback button 12 seconds after the widget mounts.
   useEffect(() => {
+    if (inline) return;
     const timer = window.setTimeout(() => {
       setShowTrigger(true);
     }, 12_000);
 
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [inline]);
 
   // Close the panel when Escape is pressed.
   useEffect(() => {
@@ -106,10 +108,10 @@ export default function FeedbackWidget() {
   return (
     <>
       {/* Floating feedback button */}
-      {showTrigger && !open && (
+      {(inline || showTrigger) && !open && (
         <button
           type="button"
-          className="feedback-trigger"
+          className={inline ? 'legal-contact' : 'feedback-trigger'}
           onClick={() => setOpen(true)}
           aria-label="Send feedback"
           aria-expanded={open}
@@ -144,7 +146,7 @@ export default function FeedbackWidget() {
       {/* Feedback panel */}
       {open && (
         <div
-          className="feedback-backdrop"
+          className={inline ? 'feedback-backdrop legal-feedback' : 'feedback-backdrop'}
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) close();
           }}
@@ -223,7 +225,7 @@ export default function FeedbackWidget() {
                         message.trim().length < 5
                       }
                     >
-                      {status === 'sending' ? 'Sending...' : 'Send'}
+                      {status === 'sending' ? <Skeleton message="Sending feedback…" /> : 'Send'}
 
                       {status !== 'sending' && <Send size={14} />}
                     </button>

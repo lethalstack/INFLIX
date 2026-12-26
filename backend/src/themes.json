@@ -1,0 +1,62 @@
+{
+  "Minimal": {
+    "Gradient Wave": "radial-gradient(ellipse at 0 105%,#16414a,transparent 60%),linear-gradient(155deg,#281735,#070810 60%)",
+    "Soft Glow": "radial-gradient(ellipse at 80% 0%,#492333,transparent 68%),#090910",
+    "Blue Hour": "radial-gradient(ellipse at 10% 20%,#233e6a,transparent 63%),linear-gradient(60deg,#271832,#080910 72%)",
+    "Honey Mist": "radial-gradient(ellipse at 85% 95%,#68462a,transparent 63%),linear-gradient(135deg,#341821,#080910 72%)",
+    "Jade Veil": "radial-gradient(ellipse at 50% 110%,#156250,transparent 63%),linear-gradient(100deg,#0d2434,#080910 72%)",
+    "Lilac Haze": "radial-gradient(ellipse at 95% 35%,#503875,transparent 63%),linear-gradient(145deg,#252146,#080910 72%)",
+    "Rosewater": "radial-gradient(ellipse at 20% 100%,#693048,transparent 63%),linear-gradient(70deg,#371c39,#080910 72%)",
+    "Polar Light": "radial-gradient(ellipse at 55% -15%,#285969,transparent 63%),linear-gradient(105deg,#172945,#080910 72%)",
+    "Sunset Silk": "radial-gradient(ellipse at -5% 60%,#733031,transparent 63%),linear-gradient(45deg,#442047,#080910 72%)"
+  },
+  "Patterns": {
+    "Grid": "linear-gradient(#ffffff13 1px,transparent 1px) 0 0/32px 32px,linear-gradient(90deg,#ffffff13 1px,transparent 1px) 0 0/32px 32px,#0b0c11",
+    "Dot Matrix": "radial-gradient(#373947 1px,transparent 1.4px) 0 0/12px 12px,#090a0f",
+    "Topographic Contours": "contours",
+    "Fine Lines": "repeating-linear-gradient(130deg,#0b0c10 0 6px,#20212a 6px 7px)",
+    "Geometric Patterns": "repeating-linear-gradient(60deg,transparent 0 29px,#313342 29px 30px),repeating-linear-gradient(-60deg,transparent 0 29px,#252730 29px 30px),#0b0c12",
+    "Pinstripes": "repeating-linear-gradient(120deg,#0e1018 0 9px,#232634 9px 10px)",
+    "Checkerboard": "repeating-conic-gradient(#181921 0 25%,#101116 0 50%) 0 0/40px 40px",
+    "Crosshatch": "repeating-linear-gradient(45deg,#ffffff0c 0 1px,transparent 1px 16px),repeating-linear-gradient(-45deg,#ffffff0c 0 1px,#0b1017 1px 16px)",
+    "Ripples": "repeating-radial-gradient(circle at bottom,#262232 0 1px,#110f18 2px 18px)"
+  },
+  "Textures": {
+    "Paper": "paper",
+    "Newspaper": "news",
+    "Craft Paper": "kraft",
+    "Fabric": "fabric",
+    "Grain Texture": "grain",
+    "Torn Paper": "torn"
+  },
+  "Space & Cosmic": {
+    "Stars": "stars",
+    "Nebula": "nebula",
+    "Galaxy": "galaxy",
+    "Planet Horizon": "planet",
+    "Cosmic Dust": "dust",
+    "Deep Space": "deep",
+    "Orion Mist": "orion",
+    "Ice Belt": "icebelt",
+    "Aurora": "aurora"
+  },
+  "Solid Colors": {
+    "Obsidian": "#0B0B0E",
+    "Indigo": "#0B0E1A",
+    "Teal": "#071A1A",
+    "Burgundy": "#1A0B0F",
+    "Amber": "#15110B",
+    "Purple": "#120B1F",
+    "Ocean": "#0A101A",
+    "Forest": "#0B1410",
+    "Rose": "#1A0B14"
+  },
+  "Cinematic & Visual": {
+    "Ember Harbor": "harbor",
+    "City Night": "city",
+    "Mountain Night": "mountain",
+    "Glacial Orbit": "glacier",
+    "Abstract Artwork": "abstract",
+    "Dusk Signal": "dunes"
+  }
+}

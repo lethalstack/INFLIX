@@ -1,6 +1,8 @@
+import { useRoomBack } from '../useRoomBack';
+import { flushSync } from 'react-dom';
 import { type RefObject, useMemo, useLayoutEffect, useEffect, useRef, useState } from 'react';
 import { Compass, Film, UsersRound, Zap, Inbox, Layers, MessageCircle, UserRound } from 'lucide-react';
-import WorldSpace, { type Snapshot, preloadWorld } from './WorldSpace';
+import WorldSpace, { type Snapshot, preloadWorld, worldHeartbeat } from './WorldSpace';
 
 import './WorldPanel.css';
 
@@ -62,7 +64,8 @@ export default function WorldPanel({
   signIn,
   close,
 }: Props) {
-  const [section, setSection] = useState<Section | null>(null);
+  const [chosen, setSection] = useState<Section | null>(null);
+  const section = accountId ? chosen ?? sections[0] : null;
   const [reset, restart] = useState(0);
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const cache = useMemo(() => new Map<string, Snapshot>(), [accountId]);
@@ -70,7 +73,21 @@ export default function WorldPanel({
   const [adjacent, preview] = useState<Section | null>(null);
   useEffect(() => {
     if (!accountId || !open) return;
-    for (const item of sections) void preloadWorld(accountId, item.name, cache);
+    // The visible section starts its own request on mount.
+    for (const item of sections) {
+      if (item !== section) void preloadWorld(accountId, item.name, cache);
+    }
+    void preloadWorld(accountId, 'Requests', cache, true);
+    const ping = () => {
+      if (!document.hidden) void worldHeartbeat(accountId);
+    };
+    ping();
+    const timer = setInterval(ping, 45000);
+    document.addEventListener('visibilitychange', ping);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', ping);
+    };
   }, [accountId, open, cache]);
   const settling = useRef<Animation | null>(null);
   function finishDrag(next?: Section) {
@@ -100,11 +117,14 @@ export default function WorldPanel({
     });
     settling.current = slides[0];
     slides[0].onfinish = () => {
+      // Promote the same preview node before releasing the final animation frame.
+      flushSync(commit);
       slides.forEach((slide) => slide.cancel());
-      commit();
     };
   }
   const pending = useRef<Section | null>(null);
+  const [requested, requestLogin] = useState<Section | null>(null);
+  useRoomBack('worldDetail', open && !!requested, () => requestLogin(null));
   const surface = useRef<HTMLElement>(null);
 
   const motion = useRef<Animation | null>(null);
@@ -154,8 +174,7 @@ export default function WorldPanel({
       if (section === next) restart((n) => n + 1);
       setSection(next);
     } else {
-      pending.current = next;
-      signIn();
+      requestLogin(next);
     }
   }
 
@@ -188,7 +207,7 @@ export default function WorldPanel({
         if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
         if (Math.abs(dy) > Math.abs(dx)) return finishDrag();
         const next = sections[sections.indexOf(section) + (dx < 0 ? 1 : -1)];
-        preview(next || null);
+        if ((next ?? null) !== adjacent) flushSync(() => preview(next ?? null));
         track.style.setProperty('--drag', (next ? dx : dx * 0.15) + 'px');
       }}
       onTouchCancel={() => finishDrag()}
@@ -232,7 +251,6 @@ export default function WorldPanel({
                 <path d="M12 23c0-9 16-9 16 0" />
               </svg>
               <span>INFLIX WORLD</span>
-              Never Watch Alone.
             </h2>
             <p>Find people. Share shows. Watch together.</p>
             <div className="world-benefits">
@@ -257,39 +275,41 @@ export default function WorldPanel({
             </button>
           ))}
         </nav>
+        {requested && (
+          <dialog className="world-login" aria-label="Login required"
+            ref={el => { if (el && !el.open) el.showModal(); }}
+            onCancel={() => requestLogin(null)} onKeyDown={e => e.stopPropagation()}>
+            <h3>Login required</h3>
+            <p>Sign in to open {requested.name} in INFLIX World.</p>
+            <button onClick={() => requestLogin(null)}>Cancel</button>
+            <button onClick={() => {
+              pending.current = requested;
+              requestLogin(null);
+              signIn();
+            }}>Sign in</button>
+          </dialog>
+        )}
         {section && accountId && (
           <div className="world-pages" ref={pages}>
-            <div className="world-preview">
-              <WorldSpace
-                cache={cache}
-                key={section.name + accountId + reset}
-                section={section.name}
-                account={accountId}
-                room={roomCode}
-                description={section.description}
-              />
-            </div>
-            {adjacent && (
+            {[section, adjacent].map((item) => item && (
               <div
+                key={item.name + accountId + reset}
                 className="world-preview"
-                inert
-                style={
-                  {
-                    '--side': sections.indexOf(adjacent) > sections.indexOf(section) ? '100%' : '-100%',
-                  } as React.CSSProperties
-                }
+                inert={item !== section}
+                style={item === section ? undefined : {
+                  '--side': sections.indexOf(item) > sections.indexOf(section) ? '100%' : '-100%',
+                } as React.CSSProperties}
               >
                 <WorldSpace
-                  key={adjacent.name}
                   cache={cache}
-                  preview
-                  section={adjacent.name}
+                  preview={item !== section}
+                  section={item.name}
                   account={accountId}
                   room={roomCode}
-                  description={adjacent.description}
+                  description={item.description}
                 />
               </div>
-            )}
+            ))}
           </div>
         )}
       </div>

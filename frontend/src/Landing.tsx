@@ -10,6 +10,7 @@ import {
 } from 'react';
 import {
   ArrowRight,
+  Sofa,
   ArrowUpRight,
   Instagram,
   Lock,
@@ -259,10 +260,10 @@ function Actions({ onCreate, onJoin }: { onCreate: () => void; onJoin: () => voi
   return (
     <>
       <button className="button primary l-btn" onClick={onCreate}>
-        Create a room <ArrowUpRight size={18} />
+        Let’s hang out <Sofa size={21} aria-hidden="true" />
       </button>
       <button className="button secondary l-btn" onClick={onJoin}>
-        Join a room
+        Grab a seat
       </button>
     </>
   );
@@ -612,6 +613,7 @@ useEffect(() => {
   <div className="l-actions">
     <Actions onCreate={onCreate} onJoin={onJoin} />
   </div>
+  <small className="landing-caption">Made for absolute entertainment.</small>
 
   <div className="l-hero-benefits">
     <div className="l-benefit">
@@ -911,7 +913,7 @@ useEffect(() => {
         </section>
 
         {/* IZO — personal and shared curiosity */}
-        <section className="l-new-feature l-izo content-width" data-progress>
+        <section id="izo" className="l-new-feature l-izo content-width" data-progress>
           <div className="l-new-copy" data-reveal>
             <span className="l-kick">Meet IZO</span>
             <h2 className="l-h2">Every story sparks a little curiosity.</h2>
@@ -938,7 +940,7 @@ useEffect(() => {
         </section>
 
         {/* INFLIX World — shared interests, new connections */}
-        <section className="l-new-feature l-world content-width">
+        <section id="inflix-world" className="l-new-feature l-world content-width">
           <div className="l-new-copy">
             <span className="l-kick">INFLIX World</span>
             <h2 className="l-h2">Somewhere, someone wants to watch what you do.</h2>
@@ -1206,15 +1208,17 @@ useEffect(() => {
           <h3>Product</h3>
           <a href="#how-it-works">How it works</a>
           <a href="#features">Features</a>
-          <a href="#questions">FAQ</a>
+          <a href="#izo">IZO AI</a>
+          <a href="#inflix-world">INFLIX World</a>
+          <a href="#supported-sites">FAQ</a>
         </div>
 
         <div className="l-footer-column">
           <h3>Watch together</h3>
-          <a href="#questions">YouTube</a>
-          <a href="#questions">Netflix</a>
-          <a href="#questions">Disney+</a>
-          <a href="#questions">All platforms</a>
+          <a href="#supported-sites">YouTube</a>
+          <a href="#supported-sites">Netflix</a>
+          <a href="#supported-sites">Disney+</a>
+          <a href="#supported-sites">All platforms</a>
         </div>
 
         <div className="l-footer-column">
@@ -1231,9 +1235,9 @@ useEffect(() => {
 
         <div className="l-footer-column">
           <h3>Legal</h3>
-          <a href="#terms">Terms of Service</a>
-          <a href="#privacy">Privacy Policy</a>
-          <a href="#cookies">Cookie Policy</a>
+          <a href="/terms">Terms of Service</a>
+          <a href="/privacy">Privacy Policy</a>
+          <a href="/cookies">Cookie Policy</a>
         </div>
 
       </div>

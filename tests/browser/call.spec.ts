@@ -11,7 +11,7 @@ async function person(browser: Browser, name: string, url?: string) {
     await page.getByRole('button', { name: 'Let me in' }).click();
   } else {
     await page.goto(`${base}/`);
-    await page.getByRole('main').getByRole('button', { name: 'Create a room', exact: true }).click();
+    await page.getByRole('main').getByRole('button', { name: 'Let’s hang out', exact: true }).click();
     await page.getByLabel('Your name').fill(name);
     await page.getByRole('button', { name: 'Create my room' }).click();
     await expect(page).toHaveURL(/\/room\/[A-Z2-9]{6}$/);

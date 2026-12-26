@@ -20,7 +20,7 @@ test('World private watch invitation across desktop and phone', async ({ browser
     const page = await browser.newPage({ viewport: { width, height: 844 } });
     await page.context().addCookies([{ name: 'inflix_session', value: token, url: baseURL! }]);
     await page.goto('/');
-    await page.getByRole('main').getByRole('button', { name: 'Create a room', exact: true }).click();
+    await page.getByRole('main').getByRole('button', { name: 'Let’s hang out', exact: true }).click();
     await page.getByLabel('Your name').fill(name);
     await page.getByRole('button', { name: 'Create my room' }).click();
     const button = (name: string) =>
@@ -57,7 +57,7 @@ test('World private watch invitation across desktop and phone', async ({ browser
   }
   await a.page.getByLabel('Genre', { exact: true }).fill('Sci-Fi');
   await a.page.getByLabel('Language', { exact: true }).fill('English');
-  await a.page.getByLabel('Invitation ·').fill('Anyone up for a movie tonight?');
+  await a.page.getByLabel('Invitation ·').fill('Anyone up for a movie tonight? '.repeat(5));
   await a.button('Publish').click();
   await expect(a.page.locator('.ws-card')).toBeVisible();
   await expect(b.button("I'm Interested").first()).toBeVisible({ timeout: 2000 });
@@ -73,6 +73,10 @@ test('World private watch invitation across desktop and phone', async ({ browser
   await search.fill('STELLAR');
   await expect(b.page.locator('.ws-discovery')).toBeVisible();
   await b.page.screenshot({ path: test.info().outputPath('phone.png') });
+  await b.page.locator('.ws-person strong').click();
+  await expect(b.page.locator('.ws-profile')).toHaveCount(0);
+  await b.button('See more').click();
+  await b.button('See less').click();
   await b.button("I'm Interested").first().click();
   await expect(b.button('Requested')).toBeVisible();
   await expect(a.button('Accept')).toBeVisible({ timeout: 2000 });
@@ -81,10 +85,29 @@ test('World private watch invitation across desktop and phone', async ({ browser
   await a.button('Accept').click();
   await expect(a.page.getByText('Approved', { exact: true })).toBeVisible();
   await expect(b.button('Open chat with Alex')).toBeVisible({ timeout: 2000 });
+  await a.button('Clear all').click();
+  await a.page.getByRole('dialog').getByRole('button',{name:'Clear requests'}).click();
+  await expect(a.page.getByText('No incoming requests')).toBeVisible();
   await a.button('Connections').click();
   await expect(a.button('Open chat with Sam')).toBeVisible();
   await b.button('Open chat with Alex').click();
-  await b.page.getByLabel('Private message').fill('Ready!');
+  const composer = b.page.getByLabel('Private message');
+  const top = await b.page.locator('.world-panel').evaluate(el => el.getBoundingClientRect().top);
+  await composer.focus();
+  await b.page.evaluate(() => {
+    Object.defineProperty(visualViewport, 'height', { configurable: true, value: 460 });
+    visualViewport!.dispatchEvent(new Event('resize'));
+  });
+  await expect(b.page.locator('.room-dock')).toBeHidden();
+  await expect.poll(() => composer.evaluate(el => el.getBoundingClientRect().bottom)).toBeLessThan(460);
+  expect(await b.page.locator('.world-panel').evaluate(el => el.getBoundingClientRect().top)).toBe(top);
+  await b.page.screenshot({path: test.info().outputPath('keyboard.png'), animations: 'disabled'});
+  await b.page.evaluate(() => {
+    Reflect.deleteProperty(visualViewport!, 'height');
+    visualViewport!.dispatchEvent(new Event('resize'));
+  });
+  await expect(b.page.locator('.room-dock')).toBeVisible();
+  await composer.fill('Ready!');
   await b.button('Choose emoji').click();
   await b.button('🍿').click();
   await expect(b.page.getByLabel('Private message')).toHaveValue('Ready!🍿');
@@ -106,7 +129,11 @@ test('World private watch invitation across desktop and phone', async ({ browser
   await a.page.screenshot({ path: test.info().outputPath('split.png'), animations: 'disabled' });
   await b.page.screenshot({ path: test.info().outputPath('chat.png'), animations: 'disabled' });
   await expect(b.button('Back to conversations')).toHaveCount(0);
-  await b.page.locator('.ws-thread .ws-person').click();
+  await expect(b.button('Back to connections')).toBeHidden();
+  await a.button('Back to connections').click();
+  await expect(a.page.locator('.ws-list')).toBeVisible();
+  await a.page.getByText('Sam', { exact: true }).click();
+  await b.page.locator('.ws-thread .ws-person button').click();
   await b.button('Close profile').click();
   const log = b.page.locator('.ws-log');
   await log.dispatchEvent('touchstart', { touches: [{ identifier: 0, clientX: 40, clientY: 300 }] });
@@ -118,7 +145,7 @@ test('World private watch invitation across desktop and phone', async ({ browser
   await expect(b.page.locator('.ws-list')).toBeVisible();
   await expect(b.page.locator('.ws-list')).toContainText('Great, see you at 9!');
   await b.button('Open chat with Alex').click();
-  await a.page.locator('.ws-thread .ws-person').click();
+  await a.page.locator('.ws-thread .ws-person button').click();
   await expect(a.page.locator('.ws-list')).toBeHidden();
   await expect(a.page.locator('.ws-partner .ws-profile')).toBeVisible();
   await a.button('Start watching together').click();
@@ -132,14 +159,17 @@ test('World private watch invitation across desktop and phone', async ({ browser
   await expect(a.button('Open chat with Sam')).toBeVisible();
   await a.button('View profile of Sam').click();
   await a.button('Remove').click();
+  await expect(a.button('Remove connection')).toHaveCSS('background-color', 'rgb(255, 41, 72)');
   await a.button('Remove connection').click();
   await expect(b.page.getByText('No connections yet')).toBeVisible({ timeout: 2000 });
   await b.button('My Profile').click();
   await b.button('Edit profile').click();
   await b.page.getByLabel('Country').selectOption('IN');
+  await b.page.getByLabel('Public social link 1').fill('https://instagram.com/example');
   await b.page.getByLabel('About me').fill('Weekend cinema');
   await b.button('Save changes').click();
   await expect(b.page.getByText('Weekend cinema')).toBeVisible();
   await expect(b.page.getByText(/India/)).toBeVisible();
+  await expect(b.page.locator('.ws-links a')).toHaveAttribute('href','https://instagram.com/example');
   closeAuthDb();
 });

@@ -14,7 +14,7 @@ const { outputFiles } = await build({
     loader: 'tsx', resolveDir: process.cwd(),
   },
   jsx: 'automatic', bundle: true, write: false, outdir: 'virtual',
-  define: { 'import.meta.env.VITE_SOCKET_PATH': '"/socket.io"' },
+  define: { 'import.meta.env': JSON.stringify({VITE_SOCKET_PATH: '/socket.io'}) },
 });
 const browser = await chromium.launch();
 try {
@@ -49,6 +49,9 @@ try {
         });
       }
 
+      if (!body && window.holdHistory) {
+        await new Promise(resolve => { window.releaseHistory = resolve; });
+      }
       if (!body) window.polls++;
       if (body) {
         const requestId = body.get('requestId');
@@ -185,11 +188,21 @@ try {
   await expect(page.getByText('Quota reached', { exact: false })).toBeVisible();
   await retry.click();
   await expect(page.getByText('private delivered')).toBeVisible();
-  await page.getByLabel('Switch to Room AI').click();
+  async function switchWithDelayedHistory(target, expected, hidden) {
+    await page.evaluate(() => { window.holdHistory = true; window.releaseHistory = null; });
+    await page.getByLabel('Switch to ' + target + ' AI').click();
+    await expect.poll(() => page.evaluate(() => !!window.releaseHistory)).toBe(true);
+    await page.clock.fastForward(500);
+    await expect(page.locator('.ph-chat')).toHaveCount(0);
+    await expect(page.getByText(expected, { exact: true }).first()).toBeVisible();
+    await expect(page.getByText(hidden, { exact: true })).toHaveCount(0);
+    await page.evaluate(() => { window.holdHistory = false; window.releaseHistory(); });
+  }
+  await switchWithDelayedHistory('Room', 'Ask anything.', 'private delivered');
   await expect(page.getByText('private delivered')).toHaveCount(0);
   await page.getByLabel('Ask IZO').fill('Same question');
   await send.click();
-  await expect(page.getByText('IZO is thinking...')).toBeVisible();
+  await expect(page.getByLabel('IZO is thinking…')).toBeVisible();
   await page.clock.fastForward(61000);
   await expect(retry).toBeEnabled();
   await page.clock.fastForward(3000);
@@ -200,21 +213,21 @@ try {
   expect(ids[0]).not.toBe(ids[2]);
   await page.getByLabel('Ask IZO').fill('Same question');
   await send.click();
-  await expect(page.getByText('IZO is thinking...')).toBeVisible();
+  await expect(page.getByLabel('IZO is thinking…')).toBeVisible();
   await page.clock.fastForward(3000);
   await expect(page.getByText('shared delivered')).toHaveCount(2);
-  await expect(page.getByText('IZO is thinking...')).toHaveCount(0);
+  await expect(page.getByLabel('IZO is thinking…')).toHaveCount(0);
   await expect(retry).toHaveCount(0);
   await page.getByLabel('Ask IZO').fill('Incomplete turn');
   await send.click();
   await expect(page.getByText(/could not verify a saved reply/)).toBeVisible();
   await expect(retry).toBeEnabled();
-  await expect(page.getByText('IZO is thinking...')).toHaveCount(0);
+  await expect(page.getByLabel('IZO is thinking…')).toHaveCount(0);
   await expect(page.getByText('Incomplete turn', {exact:true})).toHaveCount(1);
   await page.clock.fastForward(3500);
   await expect(page.getByText('Late saved reply')).toBeVisible();
   await expect(retry).toHaveCount(0);
-  await page.getByLabel('Switch to Private AI').click();
+  await switchWithDelayedHistory('Private', 'private delivered', 'Late saved reply');
   await page.evaluate(() => { window.legacy = true; });
   for (const text of ['HI', 'yo wassup', 'WTF', 'HI']) {
     await page.getByLabel('Ask IZO').fill(text);
@@ -224,7 +237,7 @@ try {
   }
   await expect(page.getByText('HI', {exact:true})).toHaveCount(2);
   await expect(page.getByText('Answered HI', {exact:true})).toHaveCount(2);
-  await page.getByLabel('Switch to Room AI').click();
+  await switchWithDelayedHistory('Room', 'Late saved reply', 'Answered HI');
   await page.evaluate(() => {
     window.delayAttachment = true;
   });

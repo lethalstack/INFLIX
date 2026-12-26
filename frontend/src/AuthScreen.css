@@ -233,7 +233,7 @@ html body .auth-screen .auth-form .auth-input:focus-visible {
   align-items: center;
   gap: 13px;
   width: 100%;
-  margin: 24px 0 15px;
+  margin: 12px 0;
 }
 
 .auth-divider span {
@@ -251,7 +251,7 @@ html body .auth-screen .auth-form .auth-input:focus-visible {
 }
 
 .auth-guest-note {
-  margin: 0;
+  margin: 14px 0 0;
   color: #777b87;
   font-size: 11px;
   line-height: 1.7;
@@ -262,8 +262,9 @@ html body .auth-screen .auth-form .auth-input:focus-visible {
   align-items: center;
   justify-content: center;
   gap: 7px;
-  margin-top: 29px;
-  padding: 5px 8px;
+  margin-top: 16px;
+  padding: 8px 14px;
+  border-radius: 99px;
   border: 0;
   background: transparent;
   color: #858995;
@@ -275,6 +276,7 @@ html body .auth-screen .auth-form .auth-input:focus-visible {
 }
 
 .auth-back:hover {
+  background: #ffffff0a;
   color: #f5f2ef;
 }
 
@@ -285,7 +287,7 @@ html body .auth-screen .auth-form .auth-input:focus-visible {
 /* Google sign-in */
 .auth-google {
   width: 100%;
-  margin-top: 18px;
+  margin-top: 0;
 }
 
 .auth-google__button {

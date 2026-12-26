@@ -25,7 +25,7 @@ async function serveMedia(route: Route) {
 
 async function createRoom(page: Page, name = 'Advitiya') {
   await page.goto('/');
-  await page.getByRole('main').getByRole('button', { name: 'Create a room', exact: true }).click();
+  await page.getByRole('main').getByRole('button', { name: 'Let’s hang out', exact: true }).click();
   await page.getByLabel('Your name').fill(name);
   await page.getByRole('button', { name: 'Create my room' }).click();
   await expect(page).toHaveURL(/\/room\/[A-Z2-9]{6}$/);
@@ -496,7 +496,7 @@ test('invalid room codes display helpful errors, and dialogs work with the keybo
   page,
 }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Join a room', exact: true }).first().click();
+  await page.getByRole('button', { name: /Grab a seat|Join the gang/ }).first().click();
   await page.getByLabel('Your name').fill('Maya');
   await page.getByLabel('Room code').fill('ZZZZZZ');
   await page.getByRole('button', { name: 'Let me in' }).click();
@@ -560,6 +560,12 @@ test('the shared queue advances once at the end, plays a file from the device, a
         .evaluate((el: HTMLVideoElement) => el.src.startsWith('blob:') && el.currentTime > 0),
     )
     .toBe(true);
+  await page.getByRole('slider', { name: 'Seek for everyone' }).fill('4.8');
+  await currentTitle(page, 'A moment in the garden');
+  await expect.poll(() => page.locator('.player-screen video').evaluate(
+    (el: HTMLVideoElement) => !el.paused && el.currentTime > 0 && el.src.startsWith('https:'),
+  )).toBe(true);
+  await page.locator('.player-screen').hover();
   await page.getByRole('button', { name: 'Pause for everyone', exact: true }).click();
   await page.getByRole('button', { name: 'Remove Big Buck Bunny' }).click();
   await currentTitle(page, 'A moment in the garden');
@@ -943,7 +949,8 @@ test('leaving during restoration does not reopen the room', async ({ page, brows
 
     await expect.poll(() => Boolean(heldAck)).toBe(true);
     await expect.poll(() => Boolean(replayState)).toBe(true);
-    await expect(page.locator('.connection-banner')).toBeVisible();
+    await expect(page.locator('.load-dialog')).toBeVisible();
+    await page.getByText('Minimize', {exact:true}).click();
 
     await page.locator('.room-account-button').click();
 
@@ -965,10 +972,10 @@ test('leaving during restoration does not reopen the room', async ({ page, brows
 
     await expect(page).toHaveURL(/\/$/);
     await expect(page.locator('.inflix-ai')).toHaveCount(0);
-    await expect(page.locator('.connection-banner')).toHaveCount(0);
+    await expect(page.locator('.load-dialog')).toHaveCount(0);
 
     await expect(page.getByRole('main').getByRole('button', {
-      name: 'Create a room',
+      name: 'Let’s hang out',
       exact: true,
     })).toBeVisible();
   } finally {
@@ -1044,19 +1051,19 @@ test('room stays mounted during delayed membership restoration', async ({ page, 
 
     await expect.poll(() => restorationHeld).toBe(true);
 
-    await expect(page.locator('.connection-banner')).toBeVisible();
+    await expect(page.locator('.load-dialog')).toBeVisible();
     await expect(page).toHaveURL(url);
     await expect(video).toHaveAttribute('data-recovery-test', 'original');
 
     await page.waitForTimeout(3000);
 
-    await expect(page.locator('.connection-banner')).toBeVisible();
+    await expect(page.locator('.load-dialog')).toBeVisible();
     await expect(video).toHaveAttribute('data-recovery-test', 'original');
     expect(syncBeforeRestore).toBe(0);
 
     releaseRestore?.();
 
-    await expect(page.locator('.connection-banner')).toHaveCount(0);
+    await expect(page.locator('.load-dialog')).toHaveCount(0);
     await expect(page).toHaveURL(url);
     await expect(video).toHaveAttribute('data-recovery-test', 'original');
 
@@ -1114,7 +1121,9 @@ test('mobile participant actions float over the list and reconnect stays compact
   await expect(menu.getByText('Make host')).toHaveCount(0);
   await page.context().setOffline(true);
   await disconnect?.();
-  const banner = page.locator('.connection-banner');
+  await expect(page.locator('.load-dialog .load-screen')).toHaveCSS('background-color', 'rgb(0, 0, 0)');
+  await page.getByText('Minimize', {exact:true}).click();
+  const banner = page.locator('.load-compact');
   await expect(banner).toBeVisible();
   await expect(banner).toBeInViewport({ ratio: 1 });
   expect(await banner.evaluate(el => el.clientWidth)).toBeLessThan(200);
@@ -2156,3 +2165,28 @@ test('chat recovers a lost acknowledgment without duplicate messages', async ({
     await context.close();
   }
 });
+
+for (const width of [390, 1440]) {
+  test(`video surface reveals controls without pausing at ${width}`, async ({page}) => {
+    await page.setViewportSize({width,height:844});
+    await page.route('https://media.example.test/flower.mp4', serveMedia);
+    await page.goto('/');
+    await expect(page.locator('.l-actions .secondary').first()).toHaveText(width === 390 ? 'Join the gang' : 'Grab a seat');
+    await page.waitForTimeout(3000);
+    await page.screenshot({path:test.info().outputPath('hero.png')});
+    await createRoom(page);
+    await addFixture(page);
+    const queue = page.locator('.room-dock [title="Queue"]');
+    if (await queue.getAttribute('aria-pressed') === 'true') await queue.click();
+    const video = page.locator('.player-screen video');
+    await video.click({position:{x:55,y:95}});
+    await expect(video).toHaveJSProperty('paused',true);
+    await page.locator('.center-play').click();
+    await expect(video).toHaveJSProperty('paused',false);
+    await video.click({position:{x:55,y:95}});
+    await expect(page.getByLabel('Pause video', {exact:true})).toBeVisible();
+    await expect(video).toHaveJSProperty('paused',false);
+    await page.locator('.center-play').click();
+    await expect(video).toHaveJSProperty('paused',true);
+  });
+}

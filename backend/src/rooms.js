@@ -1,3 +1,4 @@
+import { prepareTheme, themeInfo, themeImage } from './roomTheme.js';
 import { roomReaction } from './reaction.js';
 import { queuePoster } from './queuePoster.js';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -185,6 +186,8 @@ export function attachRooms(
   const creationLimits = new Map();
   const snapshot = (room, full = false) => ({
     ...room,
+    supportsThemes: true,
+    theme: themeInfo(room),
     messages: full ? room.messages : room.messages.slice(-STATE_MESSAGES),
     banned: undefined,
     participants: [...room.people.values()].map(({ token, socketId, timer, ...person }) => person),
@@ -390,6 +393,18 @@ export function attachRooms(
       broadcast(room);
     });
 
+    event('room:theme-image', async (data) => themeImage(await current(), data?.version));
+    event('room:theme', async (data) => {
+      const { code } = await current('host');
+      const theme = await prepareTheme(data);
+      const apply = (room) => {
+        if (room.code !== code) throw new Error('Room changed.');
+        room.theme = { ...theme, owner: room.hostId };
+      };
+      const room = current('host');
+      apply(room);
+      broadcast(room);
+    });
     event('room:settings', (data) => {
       const room = current('host');
       const input = z

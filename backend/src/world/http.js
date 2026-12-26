@@ -27,12 +27,15 @@ export async function worldHandler(req, res) {
       return res.status(401).json({ error: 'Sign in again to continue.' });
     const read = ['view', 'heartbeat', 'listen', 'posters'].includes(req.body.action);
     const rate = await consumeRateLimit({
-      scope: read ? 'world:read' : 'world:write',
+      scope: read ? 'world:read:' + req.body.action : 'world:write',
       identifier: session.user.id,
       limit: read ? 100 : 40,
       windowSeconds: 60,
     });
-    if (!rate.allowed) return res.status(429).json({ error: 'Please pause for a moment.' });
+    if (!rate.allowed) {
+      res.setHeader('Retry-After', String(rate.retryAfterSeconds));
+      return res.status(429).json({ error: 'Please pause for a moment.' });
+    }
     const { action, section, title } = req.body;
     const user = session.user.id;
     if (action === 'listen') return streamWorld(res, user, section);

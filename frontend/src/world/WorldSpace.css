@@ -80,11 +80,11 @@
   padding-inline: 0;
 }
 .ws-card button.primary:enabled {
-  background: #3a1922;
-  color: #ffbbc5;
+  background: var(--crimson);
+  color: white;
 }
 .ws-card button.primary:enabled:hover {
-  background: #52202c;
+  background: #ff4962;
 }
 .world-preview svg {
   width: 15px;
@@ -159,6 +159,8 @@
   text-wrap: balance;
 }
 .ws .ws-person {
+  display:flex;
+  align-items:center;
   min-width: 0;
   text-align: left;
   justify-content: flex-start;
@@ -168,10 +170,13 @@
   gap: 10px;
   font-size: 13px;
 }
-.ws .ws-person:hover {
-  background: transparent;
-  text-decoration: underline;
+.ws .ws-person .ws-face {
+  flex:none;
+  padding:0;
+  background:transparent;
 }
+.ws .ws-person .ws-face:hover {box-shadow:0 0 0 2px #ffffff55}
+.ws .ws-online {color:#61d6a2}
 .ws-person img,
 .ws-person b,
 .ws-photo img {
@@ -527,7 +532,7 @@
   width: min(340px, 90vw);
   border: 0;
   color: #f5f6f9;
-  background: #131c28;
+  background: #15161b;
   border-radius: 22px;
   padding: 22px;
   box-shadow: 0 14px 60px #0006;
@@ -588,7 +593,7 @@
   border-color: var(--rm-red);
 }
 .ws .ws-matches img,
-.ws .ws-photo:has(input[name='poster']) > img {
+.ws .ws-photo:has(input[name='poster']) > img:not(.ws-blank) {
   width: 88px;
   height: 132px;
   border-radius: 8px;
@@ -789,7 +794,7 @@
   width: 44px;
   height: 44px;
 }
-.ws .ws-form :is(input[type='text'], input:not([type]), select) {
+.ws .ws-form :is(input[type='text'], input:not([type]), input[type=url], select) {
   height: 40px;
   margin-top: 5px;
   padding: 0 13px;
@@ -921,7 +926,8 @@
 .ws:has(.ws-inbox) {
   padding-bottom: 0;
 }
-.ws[aria-label='My Posts'] {
+.ws[aria-label='My Posts'],
+.ws[aria-label='Requests'] {
   width: min(100%, 644px);
   margin-inline: auto;
   box-sizing: border-box;
@@ -964,8 +970,8 @@
   font-size: 10.5px;
 }
 .ws-thread .ws-log {
-  padding-block: 24px 96px;
-  mask-image: linear-gradient(transparent, black 24px, black calc(100% - 92px), transparent 100%);
+  padding-block: 24px 68px;
+  mask-image: linear-gradient(transparent, black 24px, black calc(100% - 70px), transparent calc(100% - 42px));
   scrollbar-width: none;
   overscroll-behavior: contain;
 }
@@ -1135,7 +1141,7 @@
 
 @container world (min-width:741px) {
   .world-preview:has(.ws-editor) {
-    margin-top: clamp(16px, 4cqh, 36px);
+    margin-top: 12px;
   }
   .world-preview:has(.ws-editor) .ws-edit-heading {
     width: min(100% - 4px, 740px);
@@ -1163,7 +1169,7 @@
   .ws .ws-editor label {
     font-size: 13px;
   }
-  .ws .ws-editor :is(input:not([type]), select) {
+  .ws .ws-editor :is(input:not([type]), input[type=url], select) {
     font-size: 14px !important;
     height: 44px;
     padding-left: 16px;
@@ -1196,3 +1202,87 @@
   border-color: transparent;
   box-shadow: inset 0 0 0 1px #ffffff30;
 }
+
+.ws-log > div:first-child { margin-top: auto; }
+.ws-thread .ws-actions button.ws-back {
+  margin-left: auto;
+  background: transparent;
+  padding: 0;
+  width: 40px;
+  height: 40px;
+}
+.ws-thread .ws-back svg { width: 20px; height: 20px; }
+@container world (max-width:740px) {
+  .ws-thread .ws-actions .ws-back { display: none; }
+}
+@media (max-width: 640px) {
+  .watch-app:has(.ws-compose input:focus) .room-dock,
+  .watch-app.keyboard-open:has(.ws-compose) .room-dock { visibility: hidden; }
+  .keyboard-open .world-inner:has(.ws-compose) {
+    padding-bottom: calc(8px + var(--world-keyboard-bottom, 0px));
+  }
+  .keyboard-open .ws-inbox, .keyboard-open .ws-thread { min-height: 0; }
+  .world-panel .ws-thread .ws-compose input:not([type="hidden"]) { font-size: 16px !important; }
+}
+
+.ws .ws-discovery button.primary {
+  min-width:108px;
+  min-height:32px;
+  padding:5px 12px;
+  font-size:12px;
+  transition:background-color .15s,color .15s;
+}
+.ws .ws-discovery button.primary[data-requested=true]:not(:has(svg)) {
+  background:#ffffff10;
+  color:#d1d4de;
+}
+.ws .ws-copy button.ws-expand {
+  padding:0;
+  min-height:0;
+  background:none;
+  color:#b8bfcd;
+  font-weight:600;
+}
+.ws .ws-copy button.ws-expand:hover {color:white}
+.ws .ws-card .ws-actions button.ws-delete,.ws-clear button.ws-delete {color:var(--crimson)}
+.ws .ws-filters button:last-child { margin-left:auto; }
+.ws .ws-filters button,.ws-clear .ws-actions button {padding:5px 11px; min-height:31px}
+.ws .ws-filters button[aria-pressed=true],.ws-clear button[aria-pressed=true] {
+  background:#292a30;
+  color:white;
+  box-shadow:none;
+}
+.ws-clear {background:#15161b}
+.ws-clear h3 {margin:0 0 10px}
+.ws-clear p {color:#bcbfc9;font-size:13px}
+.ws-clear .ws-actions:first-of-type {justify-content:center;margin-bottom:20px;text-transform:capitalize}
+.ws-clear .ws-actions:first-of-type button {text-transform:capitalize}
+.ws-clear button:last-child:not([aria-pressed=true]) {background:#ffffff0c}
+.ws-clear button[aria-pressed=false] {color:#ddd}
+.ws .ws-profile dl > div[data-field=favourites] {border-radius:15px;align-items:flex-start;flex-direction:column;padding:13px 15px}
+.ws .ws-editor > label {color:#a6aab6}
+@media (hover:hover) {
+  .ws .ws-actions button:enabled:not(.primary):hover,.ws-clear button:hover {background:#ffffff21}
+  .ws .ws-filters button[aria-pressed=true]:hover,.ws-clear .ws-actions button[aria-pressed=true]:hover {background:#292a30}
+  .ws .ws-card .ws-actions button.ws-delete:hover {background:#ff29471a}
+}
+@container world (max-width:365px) {
+  .ws .ws-filters {gap:4px}
+  .ws .ws-filters button {padding-inline:7px;font-size:11px}
+}
+
+.ws-confirm[data-danger=true] .ws-actions button:last-child { background:var(--rm-red); color:white; font-weight:600 }
+.ws-confirm[data-danger=true] .ws-actions button:last-child:hover { background:#ff4059 }
+.ws .ws-card button.ws-poster { padding:0; border-radius:12px; cursor:zoom-in; align-self:start }
+.ws .ws-card button.ws-poster:hover { box-shadow:0 0 0 2px #ffffff55 }
+.ws-viewer { margin:auto; border:0; padding:0; border-radius:20px; background:#17181d; color:white }
+.ws-viewer::backdrop { background:#030407db; backdrop-filter:blur(8px) }
+.ws-viewer figure { position:relative; margin:0; padding:10px; width:min(86vw,52dvh,520px) }
+.ws-viewer img { width:100%; display:block; max-height:74dvh; object-fit:contain; border-radius:12px }
+.ws-viewer figcaption { padding:14px 6px 5px; text-align:center; overflow-wrap:anywhere; font-weight:500 }
+.ws-links {display:flex;flex-wrap:wrap;gap:8px}
+.ws-links:empty {display:none}
+.ws-links a {padding:8px 14px;background:#ffffff0d;color:#eee;border-radius:18px;overflow-wrap:anywhere;font-size:13px}
+.ws-links a:hover {background:#ffffff1a}
+.ws-form small[hidden] {display:none}
+.ws-form label small[role=status] {color:#ff8797}

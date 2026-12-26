@@ -1665,3 +1665,5 @@
   .landing .l-world .l-new-copy, .landing .l-world .l-new-art { grid-column: auto; grid-row: auto; }
   .landing .l-new-art { width: min(100%, 540px); margin-inline: auto; }
 }
+
+.l-new-feature:is(#izo, #inflix-world) { scroll-margin-top: 88px; }

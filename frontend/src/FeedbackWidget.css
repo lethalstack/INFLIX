@@ -458,7 +458,7 @@ backdrop-filter: none;
 /* Mobile: completely hide the feedback widget */
 @media (max-width: 600px) {
   .feedback-trigger,
-  .feedback-backdrop {
+  .feedback-backdrop:not(.legal-feedback) {
     display: none !important;
   }
 }

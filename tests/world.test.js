@@ -20,13 +20,19 @@ test('World: ownership, isolated pairs, hide, expiry and reconnection', async (t
     worldAction(user, { action, id, ...data }, () => now);
   const view = (user, section, id) => act(user, 'view', id, { section, sent: user !== 'a' });
   const post = { title: 'Moon', genre: 'Drama', language: 'English', invitation: 'Tonight?' };
-  await assert.rejects(act('a', 'save', '', { ...post, invitation: 'x'.repeat(501) }));
+  await assert.rejects(act('a', 'save', '', { ...post, invitation: 'x'.repeat(201) }));
   await assert.rejects(act('a', 'profile', '', { name: 'Alex', bio: 'alex@example.com' }));
-  await act('a', 'profile', '', { name: 'Alex', country: 'IN', visible: false });
+  for (const social of ['javascript:alert(1)', 'https://name:secret@example.com', 'invalid'])
+    await assert.rejects(act('a', 'profile', '', { name: 'Alex', social }));
+  await act('a', 'profile', '', { name: 'Alex', country: 'IN', visible: false,
+    social: 'https://instagram.com/alex', social2: 'https://discord.gg/example' });
   await act('a', 'save', '', post);
   await assert.rejects(act('a', 'save', '', post));
   const id = (await view('b', 'Discovery')).posts[0].id;
-  assert.equal((await view('b', 'Discovery')).people.a.seen, null);
+  const author = (await view('b', 'Discovery')).people.a;
+  assert.equal(author.seen, null);
+  assert.equal(author.social, 'https://instagram.com/alex');
+  assert.equal(author.social2, 'https://discord.gg/example');
   await assert.rejects(act('b', 'close', id));
   await assert.rejects(act('b', 'save', id, post));
   await act('d', 'interest', id);
@@ -35,6 +41,11 @@ test('World: ownership, isolated pairs, hide, expiry and reconnection', async (t
   const pending = (await view('d', 'Requests')).requests.find((r) => r.status === 'Pending');
   await act('a', 'decline', pending.id);
   assert.equal((await view('d', 'Connections')).connections.length, 0);
+  await act('d', 'clearRequests', '', {scope:'incoming'});
+  assert.equal((await view('d','Requests')).requests.length, 2);
+  await act('d', 'clearRequests', '', {scope:'both'});
+  assert.equal((await view('d','Requests')).requests.length, 0);
+  assert.equal((await view('a','Requests')).requests.length, 2);
   await act('d', 'hide', id);
   assert.equal((await view('d', 'Discovery')).posts.length, 0);
   for (const u of ['b', 'c']) await act(u, 'interest', id);

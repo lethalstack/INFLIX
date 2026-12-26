@@ -98,7 +98,7 @@ async function mobileYouTube(page: Page, blocked = false, startupMs = 4500) {
 async function hostRoom(page: Page) {
   await mobileYouTube(page, false, 100);
   await page.goto(process.env.inflix_URL || '/');
-  await page.getByRole('main').getByRole('button', { name: 'Create a room', exact: true }).click();
+  await page.getByRole('main').getByRole('button', { name: 'Let’s hang out', exact: true }).click();
   await page.getByLabel('Your name').fill('Host');
   await page.getByRole('button', { name: 'Create my room' }).click();
   await expect(page).toHaveURL(/\/room\/[A-Z2-9]{6}$/);

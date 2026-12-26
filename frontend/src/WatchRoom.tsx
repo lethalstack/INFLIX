@@ -1,3 +1,5 @@
+import { Skeleton } from './Skeleton';
+import RoomAppearance from './RoomAppearance';
 import { useRoomBack } from './useRoomBack';
 import "./WatchRoom.css";
 import WorldPanel from './world/WorldEntry';
@@ -14,7 +16,6 @@ import {
   Link2,
   ListMusic,
   ListPlus,
-  LoaderCircle,
   LogIn,
   LogOut,
   PhoneOff,
@@ -25,7 +26,7 @@ import {
   ChevronDown,
   Orbit,
   Music2,
-  Plus,
+  Upload,
   Send,
   Settings,
   ShieldCheck,
@@ -207,13 +208,25 @@ export default function WatchRoom({
       const stage = root.querySelector<HTMLElement>('.watch-stage');
       const stageRect = stage?.getBoundingClientRect();
       const viewport = window.visualViewport;
-      const visibleBottom = viewport
+      const worldChat = root.querySelector('.ws-compose');
+      const typing = worldChat && viewport && viewport.scale === 1;
+      if (typing && window.scrollY) window.scrollTo(0, 0);
+      if (typing && stageRect) {
+        const inset = Math.max(0, stageRect.bottom - viewport.height + 6);
+        root.style.setProperty('--world-keyboard-bottom', inset + 'px');
+      }
+      const visibleBottom = typing ? viewport.height : viewport
         ? viewport.offsetTop + viewport.height
         : window.innerHeight;
       const stableBottom = root.getBoundingClientRect().bottom;
       const keyboardInset = Math.max(0, Math.round(stableBottom - visibleBottom));
       const keyboardOpen = keyboardInset > 120;
 
+      // Android can dismiss the keyboard without blurring the field.
+      if (!keyboardOpen && root.classList.contains('keyboard-open') &&
+          document.activeElement instanceof HTMLInputElement && worldChat?.contains(document.activeElement)) {
+        document.activeElement.blur();
+      }
       root.classList.toggle('keyboard-open', keyboardOpen);
       if (keyboardOpen && stageRect) {
         root.style.setProperty('--keyboard-panel-top', `${Math.round(stageRect.bottom + 12)}px`);
@@ -368,13 +381,7 @@ export default function WatchRoom({
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState('');
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
-  const accountSettings = useRef<HTMLDialogElement>(null);
-  const [nameDialogOpen, setNameDialogOpen] = useState(false);
-  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
-  const [nameDraft, setNameDraft] = useState('');
-  const [accountBusy, setAccountBusy] = useState(false);
-  const [accountError, setAccountError] = useState('');
-
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const accountButtonRef = useRef<HTMLButtonElement>(null);
   const accountMenuRef = useRef<HTMLDivElement>(null);
   const [adultOk, setAdultOk] = useState(false);
@@ -624,45 +631,6 @@ useEffect(() => {
   };
 }, [accountMenuOpen, closeAccountMenu]);
 
-async function saveAccountName() {
-  const name = nameDraft.trim();
-
-  if (!name || accountBusy) return;
-
-  setAccountBusy(true);
-  setAccountError('');
-
-  try {
-    await onAccountNameChange(name);
-    setNameDialogOpen(false);
-    closeAccountMenu();
-  } catch (error) {
-    setAccountError(
-      error instanceof Error ? error.message : 'Could not update your name.',
-    );
-  } finally {
-    setAccountBusy(false);
-  }
-}
-
-async function handleAccountLogout() {
-  if (accountBusy) return;
-
-  setAccountBusy(true);
-  setAccountError('');
-
-  try {
-    await onAccountLogout();
-    closeAccountMenu();
-    setLogoutConfirmOpen(false);
-  } catch (error) {
-    setAccountError(
-      error instanceof Error ? error.message : 'Could not log out.',
-    );
-  } finally {
-    setAccountBusy(false);
-  }
-}
   const toggleMenu = () => {
     const rect = menuButton.current?.getBoundingClientRect();
     if (!rect) return;
@@ -940,10 +908,6 @@ async function handleAccountLogout() {
     deliverOutgoing(item.message, item.roomCode);
   }
   const [focusedId, setFocusedId] = useState<string | null>(null);
-  useRoomBack('account', nameDialogOpen || logoutConfirmOpen, () => {
-    if (logoutConfirmOpen) setLogoutConfirmOpen(false);
-    else setNameDialogOpen(false);
-  });
   useRoomBack('dialog', !!modal, closeModal);
   useRoomBack('menu', accountMenuOpen || !!menuPos || picker !== 'closed', () => {
     if (accountMenuOpen) closeAccountMenu();
@@ -1088,6 +1052,9 @@ async function handleAccountLogout() {
   };
   return (
     <div inert={authOpen} className={`watch-app ${panel ? 'with-panel' : ''}`}>
+      <RoomAppearance room={room} host={isHost} connected={connected} user={authUser}
+        open={settingsOpen} close={() => setSettingsOpen(false)} notify={notify}
+        rename={onAccountNameChange} logout={onAccountLogout} />
       <header className="room-header">
         <Brand flat onClick={() => setModal('leave')} />
         <ChevronRight strokeWidth={1.6} className="header-separator" aria-hidden="true" />
@@ -1173,11 +1140,6 @@ async function handleAccountLogout() {
           {!authUser ? (
             <div
               className="room-guest-account"
-              onPointerEnter={e => { if (e.pointerType === 'mouse' && matchMedia('(hover: hover)').matches) setAccountMenuOpen(true); }}
-              onPointerLeave={e => {
-                if (e.pointerType === 'mouse' && !accountMenuRef.current?.contains(document.activeElement))
-                  closeAccountMenu();
-              }}
               onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) closeAccountMenu(); }}
             >
               <button
@@ -1185,7 +1147,7 @@ async function handleAccountLogout() {
                 className="room-account-button"
                 aria-label="Account menu"
                 aria-expanded={accountMenuOpen}
-                onClick={e => setAccountMenuOpen(open => e.detail && matchMedia('(hover: hover)').matches ? true : !open)}
+                onClick={() => setAccountMenuOpen(open => !open)}
               >
                 <User size={18} />
               </button>
@@ -1196,6 +1158,7 @@ async function handleAccountLogout() {
                     <div><strong>{identity.name}</strong><small>Guest</small></div>
                   </div>
                   <button onClick={() => { closeAccountMenu(); onAuth('login'); }}><LogIn size={16} />Sign in</button>
+                  {isHost && <button onClick={() => { closeAccountMenu(); setSettingsOpen(true); }}><Settings size={16}/>Settings</button>}
                   <InstallPill placement="menu" />
                   <button className="room-leave-action" onClick={confirmLeave}><ArrowRight size={16} />Leave room</button>
                 </div>
@@ -1212,7 +1175,7 @@ async function handleAccountLogout() {
                 aria-expanded={accountMenuOpen}
                 onClick={() => {
                   setAccountMenuOpen((open) => !open);
-                  setAccountError('');
+
                 }}
               >
                 {authUser.avatarUrl ? (
@@ -1262,7 +1225,7 @@ async function handleAccountLogout() {
                     onClick={() => {
                       closeAccountMenu();
                       accountButtonRef.current?.focus();
-                      accountSettings.current?.showModal();
+                      setSettingsOpen(true);
                     }}
                   >
                     <Settings size={16} />
@@ -1276,66 +1239,13 @@ async function handleAccountLogout() {
                     Leave room
                   </button>
 
-                  {accountError && (
-                    <p className="account-menu-error">{accountError}</p>
-                  )}
                 </div>
               )}
             </div>
           )}
         </div>
       </header>
-      {authUser && createPortal(
-        <dialog
-          ref={accountSettings}
-          className="inflix-settings"
-          aria-labelledby="inflix-settings-title"
-          onClick={event => {
-            if (event.target !== event.currentTarget) return;
-            const rect = event.currentTarget.getBoundingClientRect();
-            if (event.clientX < rect.left || event.clientX > rect.right ||
-                event.clientY < rect.top || event.clientY > rect.bottom) event.currentTarget.close();
-          }}
-        >
-          <button className="account-dialog-close" aria-label="Close settings" onClick={() => accountSettings.current?.close()}>
-            <X size={18} />
-          </button>
-          <h2 id="inflix-settings-title">Settings</h2>
-          <div className="account-menu-profile">
-            {authUser.avatarUrl ? (
-              <img src={authUser.avatarUrl} alt="" referrerPolicy="no-referrer" />
-            ) : (
-              <span>{(authUser.displayName || 'INFLIX user').charAt(0).toUpperCase()}</span>
-            )}
-            <strong>{authUser.displayName || 'INFLIX user'}</strong>
-          </div>
-          <div className="inflix-settings-actions">
-            <button onClick={() => {
-              accountSettings.current?.close();
-              setNameDraft(authUser.displayName || '');
-              setAccountError('');
-              setNameDialogOpen(true);
-            }}>
-              <User size={18} /> Change name
-            </button>
-            <button disabled={accountBusy} onClick={() => {
-              accountSettings.current?.close();
-              setAccountError('');
-              setLogoutConfirmOpen(true);
-            }}>
-              <LogOut size={18} /> Log out
-            </button>
-          </div>
-        </dialog>,
-        document.body,
-      )}
       {accountMenuOpen && <div className="account-menu-backdrop" aria-hidden="true" />}
-      {!connected && (
-        <div className="connection-banner" role="status">
-          <LoaderCircle className="spin" size={15} />
-          Reconnecting…<span>Your seat is saved.</span>
-        </div>
-      )}
       {!isHost && !screen.owner && screen.permission && (
         <div className="share-prompt" role="status">
           <span>{screen.permission === 'approved' ? 'Screen sharing approved'
@@ -1470,6 +1380,7 @@ async function handleAccountLogout() {
           {view === 'chat' && (
             <div className="chat-panel" role="tabpanel">
               <div ref={chatList} className="chat-messages" aria-live="polite" aria-relevant="additions">
+                {!connected && !visibleMessages.length && <Skeleton shape="chat" message="Restoring chat…" />}
                 {visibleMessages.map((message) =>
                   message.system ? (
                     <div className="system-message" key={message.id}>
@@ -1596,7 +1507,7 @@ async function handleAccountLogout() {
                 </div>
                 {canAdd && (
                   <button className="button dark-secondary small" onClick={add}>
-                    <Plus size={15} />
+                    <Upload size={15} />
                     <span>Add media</span>
                   </button>
                 )}
@@ -1679,7 +1590,7 @@ async function handleAccountLogout() {
                   </p>
                   {canAdd && (
                     <button className="button primary small" onClick={add}>
-                      <Plus size={15} />
+                      <Upload size={15} />
                       Add the first one
                     </button>
                   )}
@@ -1849,7 +1760,7 @@ async function handleAccountLogout() {
             }
           >
             {call.busy ? (
-              <LoaderCircle className="spin" size={18} />
+              <Skeleton message="Connecting…" />
             ) : call.mic ? (
               <Mic size={18} />
             ) : (
@@ -2011,10 +1922,10 @@ async function handleAccountLogout() {
                 }
               >
                 {busy ? (
-                  <LoaderCircle className="spin" size={18} />
+                  <Skeleton message="Adding to the queue…" />
                 ) : (
                   <>
-                    <Plus size={17} />
+                    <Upload size={17} />
                     Add to our queue
                   </>
                 )}
@@ -2076,10 +1987,10 @@ async function handleAccountLogout() {
                 disabled={busy || !mediaFile || !fileKind(mediaFile)}
               >
                 {busy ? (
-                  <LoaderCircle className="spin" size={18} />
+                  <Skeleton message="Adding to the queue…" />
                 ) : (
                   <>
-                    <Plus size={17} />
+                    <Upload size={17} />
                     Add to our queue
                   </>
                 )}
@@ -2183,121 +2094,6 @@ async function handleAccountLogout() {
           </div>
         </Modal>
       )}
-
-{nameDialogOpen &&
-  createPortal(
-    <div className="account-dialog-backdrop">
-      <form
-        className="account-dialog"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void saveAccountName();
-        }}
-      >
-        <button
-          type="button"
-          className="account-dialog-close"
-          aria-label="Close"
-          onClick={() => {
-            setNameDialogOpen(false);
-            setAccountError('');
-          }}
-        >
-          <X size={18} />
-        </button>
-
-        <span className="account-dialog-eyebrow">YOUR ACCOUNT</span>
-        <h2>Change your name</h2>
-        <p>Everyone in this room will see your new name.</p>
-
-        <input
-          autoFocus
-          value={nameDraft}
-          onChange={(event) => setNameDraft(event.target.value)}
-          maxLength={40}
-          placeholder="Your name"
-          required
-        />
-
-        {accountError && (
-          <p className="account-menu-error">{accountError}</p>
-        )}
-
-        <button
-          type="submit"
-          className="account-dialog-save"
-          disabled={accountBusy || !nameDraft.trim()}
-        >
-          {accountBusy ? 'Saving…' : 'Save changes'}
-        </button>
-      </form>
-    </div>,
-    document.body,
-  )}
-
-      {logoutConfirmOpen &&
-        createPortal(
-          <div
-            className="account-dialog-backdrop"
-            onMouseDown={(event) => {
-              if (event.target === event.currentTarget && !accountBusy) {
-                setLogoutConfirmOpen(false);
-                setAccountError('');
-              }
-            }}
-          >
-            <section
-              className="account-logout-dialog"
-              role="alertdialog"
-              aria-modal="true"
-              aria-labelledby="account-logout-title"
-              aria-describedby="account-logout-description"
-            >
-              <button
-                type="button"
-                className="account-dialog-close"
-                aria-label="Close"
-                onClick={() => {
-                  if (accountBusy) return;
-                  setLogoutConfirmOpen(false);
-                  setAccountError('');
-                }}
-              >
-                <X size={18} />
-              </button>
-              <h2 id="account-logout-title">Heading out?</h2>
-              <p id="account-logout-description">
-                You can come back with the same room link while the room is active.
-              </p>
-              {accountError && (
-                <p className="account-menu-error" role="alert">{accountError}</p>
-              )}
-              <div className="account-logout-actions">
-                <button
-                  type="button"
-                  className="account-logout-cancel"
-                  disabled={accountBusy}
-                  onClick={() => {
-                    setLogoutConfirmOpen(false);
-                    setAccountError('');
-                  }}
-                >
-                  Stay a little longer
-                </button>
-                <button
-                  type="button"
-                  className="account-logout-confirm"
-                  disabled={accountBusy}
-                  onClick={() => void handleAccountLogout()}
-                >
-                  {accountBusy ? 'Logging out…' : 'Log out'}
-                  <ArrowRight size={16} />
-                </button>
-              </div>
-            </section>
-          </div>,
-          document.body,
-        )}
 
       {menuPos &&
         createPortal(

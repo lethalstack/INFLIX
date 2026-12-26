@@ -1,4 +1,6 @@
+import { Skeleton } from './Skeleton';
 
+import { ChevronLeft } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import './AuthScreen.css';
 
@@ -564,7 +566,7 @@ export default function AuthScreen({
             disabled={busy || ((isVerify || isReset) && code.length !== 6)}
           >
             {busy
-              ? 'Please wait...'
+              ? <Skeleton message="Please wait…" />
               : isLogin
                 ? 'Sign in'
                 : isSignup
@@ -652,7 +654,7 @@ export default function AuthScreen({
           type="button"
           onClick={onClose}
         >
-          <span aria-hidden="true">←</span>
+          <ChevronLeft size={15} aria-hidden="true" />
           Back to INFLIX
         </button>
       </section>

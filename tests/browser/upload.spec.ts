@@ -20,7 +20,7 @@ test('a video from your device is shared with the room and deleted when removed'
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/');
-  await page.getByRole('main').getByRole('button', { name: 'Create a room', exact: true }).click();
+  await page.getByRole('main').getByRole('button', { name: 'Let’s hang out', exact: true }).click();
   await page.getByLabel('Your name').fill('Advitiya');
   await page.getByRole('button', { name: 'Create my room' }).click();
   await expect(page).toHaveURL(/\/room\/[A-Z2-9]{6}$/);

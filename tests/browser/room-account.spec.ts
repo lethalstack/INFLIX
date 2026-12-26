@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 
 async function createRoom(page: Page) {
   await page.goto('/');
-  await page.getByRole('main').getByRole('button', { name: 'Create a room', exact: true }).click();
+  await page.getByRole('main').getByRole('button', { name: 'Let’s hang out', exact: true }).click();
   await page.getByLabel('Your name').fill('Sam');
   await page.getByRole('button', { name: 'Create my room' }).click();
   await expect(page).toHaveURL(/\/room\/[A-Z2-9]{6}$/);
@@ -18,10 +18,12 @@ async function checkMenuPosition(page: Page) {
   expect(menu.y - button.y - button.height).toBeCloseTo(18, 0);
 }
 
-test('room account hover offers signup through sign in and returns to the same room', async ({ page }) => {
+test('room account click offers signup through sign in and returns to the same room', async ({ page }) => {
   const url = await createRoom(page);
   await page.getByRole('button', { name: 'Account menu' }).hover();
-  await expect(page.locator('.room-guest-options button')).toHaveText(['Sign in', 'Install INFLIX', 'Leave room']);
+  await expect(page.locator('.room-guest-options')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Account menu' }).click();
+  await expect(page.locator('.room-guest-options button')).toHaveText(['Sign in', 'Settings', 'Install INFLIX', 'Leave room']);
   await checkMenuPosition(page);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.getByRole('button', { name: 'Create account', exact: true }).click();
@@ -45,6 +47,22 @@ for (const mobile of [false, true]) {
     const settings = page.getByRole('dialog', { name: 'Settings' });
     await expect(settings.getByRole('button', { name: 'Change name' })).toBeVisible();
     await page.screenshot({path:test.info().outputPath('settings.png')});
+    if (mobile) {
+      await settings.getByLabel('Wallpaper category').selectOption({label:'Patterns'});
+      await settings.getByRole('button', {name:'Dot Matrix'}).click();
+      await settings.getByRole('button', {name:'Preview'}).click();
+      await expect(settings).toHaveAttribute('data-preview','true');
+      const wallpaper = page.locator('.room-wallpaper');
+      await expect(wallpaper).toHaveCSS('background-image', /radial-gradient/);
+      await wallpaper.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+      await page.screenshot({path:test.info().outputPath('preview.png')});
+      await settings.getByRole('button', {name:'Back', exact:true}).click();
+      await settings.getByRole('button', {name:'Apply'}).click();
+      await expect(settings).toBeHidden();
+      await expect(page.locator('.room-wallpaper')).toHaveAttribute('data-theme','Dot Matrix');
+      await page.getByRole('button', {name:'Account menu'}).click();
+      await page.getByRole('menuitem', {name:'Settings'}).click();
+    }
     await settings.getByRole('button', { name: 'Log out' }).click();
     await page.getByRole('button', { name: 'Stay a little longer' }).click();
     await page.getByRole('button', { name: 'Account menu' }).click();
@@ -279,3 +297,67 @@ for (const mobile of [true, false]) {
     }
   });
 }
+
+test('host shares only applied themes, including a photo, with reconnecting viewers', async ({
+  page,
+  browser,
+}) => {
+  await page.route('**/api/auth/me', (route) =>
+    route.fulfill({ json: { user: { id: 'host', displayName: 'Alex' } } }),
+  );
+  const url = await createRoom(page);
+  const viewer = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  try {
+    await viewer.goto(url);
+    await viewer.getByLabel('Your name').fill('Sam');
+    await viewer.getByRole('button', { name: 'Let me in' }).click();
+    const wall = viewer.locator('.room-wallpaper');
+    await expect(wall).toHaveAttribute('data-theme', 'default');
+    const open = async () => {
+      await page.getByRole('button', { name: 'Account menu' }).click();
+      await page.getByRole('menuitem', { name: 'Settings' }).click();
+    };
+    const dialog = page.locator('dialog.inflix-settings');
+    const choose = (name: string) => dialog.getByRole('button', { name, exact: true }).click();
+    await open();
+    await expect(dialog.locator('.wall-sample')).toHaveCount(9);
+    await choose('Solid Colors');
+    await choose('Indigo');
+    await choose('Preview');
+    await expect(page.locator('.room-wallpaper')).toHaveAttribute('data-theme', 'Indigo');
+    await expect(wall).toHaveAttribute('data-theme', 'default');
+    await choose('Apply');
+    await expect(wall).toHaveCSS('background-color', 'rgb(11, 14, 26)');
+    await viewer.reload();
+    await expect(wall).toHaveAttribute('data-theme', 'Indigo');
+    await open();
+    await choose('Patterns');
+    await choose('Dot Matrix');
+    await choose('Apply');
+    await expect(wall).toHaveAttribute('data-theme', 'Dot Matrix');
+    await open();
+    await choose('Cinematic & Visual');
+    await dialog.locator('.wall-sample').evaluateAll(async samples => {
+      await Promise.all(samples.map(sample => {
+        const img = new Image();
+        img.src = getComputedStyle(sample).backgroundImage.match(/url\("([^"]+)"\)/)![1];
+        return img.decode();
+      }));
+    });
+    await page.screenshot({path:test.info().outputPath('cinematic.png')});
+    await choose('Space & Cosmic');
+    await page.screenshot({ path: test.info().outputPath('cosmic.png') });
+    await choose('Custom Upload');
+    await dialog
+      .locator('input[type=file]')
+      .setInputFiles('frontend/public/images/anime-desktop.webp');
+    await choose('Apply');
+    await expect(wall).toHaveAttribute('data-theme', 'custom');
+    await expect(wall).toHaveCSS('background-image', /data:image\/webp/);
+    await open();
+    await choose('Back to INFLIX main theme');
+    await expect(wall).toHaveAttribute('data-theme', 'default');
+  } finally {
+    await viewer.close();
+  }
+});

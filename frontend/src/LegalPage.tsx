@@ -1,0 +1,200 @@
+import { useEffect } from 'react';
+import { ArrowLeft, ArrowUp, Cookie, FileText, ShieldCheck } from 'lucide-react';
+import FeedbackWidget from './FeedbackWidget';
+import './LegalPage.css';
+
+const pages = {
+  terms: {
+    title: 'Terms of Service',
+    icon: FileText,
+    intro: 'These terms cover your use of INFLIX, including guest rooms, INFLIX World and IZO.',
+    sections: [
+      [
+        'Using INFLIX',
+        'By using INFLIX, you agree to these terms. If you disagree, stop using the service. You must be able to enter this agreement where you live. If you need a parent or guardian’s permission, get it before using INFLIX.',
+      ],
+      [
+        'Accounts and guest access',
+        'You can join a room as a guest. Some features, including INFLIX World, require an account. Give accurate account information, keep passwords and verification codes private, and report suspected misuse. Sign out on shared devices.',
+      ],
+      [
+        'Hosting a room',
+        'Share room codes only with people you want to invite. Anyone who receives a link may be able to join. Hosts can manage participants, control playback and end the room. Ask before recording, taking screenshots or sharing anyone else’s voice, image or messages.',
+      ],
+      [
+        'Media and ownership',
+        'Use only media you have permission to play and share with the people in your room. INFLIX provides synchronization and communication tools. It does not grant rights to films, music or streams, or provide access to paid services. Follow each provider’s terms and do not bypass access controls.',
+      ],
+      [
+        'Your contributions',
+        'You retain your rights in what you post. You give INFLIX permission to store, process, resize, transmit and display that content as needed to provide the features you use. For example, a World invitation and poster can appear in Discovery. Only submit content you have the right to share.',
+      ],
+      [
+        'Community standards',
+        'Do not harass, threaten, impersonate or exploit others. Do not share illegal material, intimate images without consent, sexual content involving minors or anyone’s private details without permission. Spam, scams, malicious links, automated abuse and interference with the service are prohibited.',
+      ],
+      [
+        'Using IZO',
+        'Room AI is visible to other room participants. Use Private AI for questions you want to keep out of the shared conversation. Avoid sensitive information in either mode. Responses may contain mistakes. Check important facts before relying on them.',
+      ],
+      [
+        'Reports and restrictions',
+        'Use Feedback below to report abuse or a rights concern. Identify the affected material, where it appeared and how we can contact you. We may remove content, restrict features or suspend access to address abuse, protect users or meet legal obligations. You can ask for a review through Feedback.',
+      ],
+      [
+        'Availability and responsibility',
+        'Playback depends on your connection, device and third-party services. Rooms and conversations may expire. Keep separate copies of material you need. To the extent permitted by law, we provide the service as available and exclude liability for indirect losses. Nothing here limits rights or liability that cannot legally be excluded.',
+      ],
+      [
+        'Leaving and changes',
+        'You can stop using INFLIX at any time. Leaving a room or signing out does not delete your account. Use Feedback for account requests. We may revise these terms as features change. We will update the date on this page and provide additional notice when required.',
+      ],
+    ],
+  },
+  privacy: {
+    title: 'Privacy Policy',
+    icon: ShieldCheck,
+    intro:
+      'What INFLIX processes, who can see it and the choices you have when you watch together.',
+    sections: [
+      [
+        'Guests and accounts',
+        'Guest rooms use a display name and a browser session identifier to recognize you when you return. An account adds your email, sign-in records, password verification data and any profile details you provide. We use these to authenticate you, recover access and personalize the service.',
+      ],
+      [
+        'What a room shares',
+        'Participants can see your room name, profile image, presence, shared messages, reactions, queue items and playback changes. When you enable your microphone, camera or screen sharing, other participants receive that media. They may save what they see or hear. Stop sharing before opening private content.',
+      ],
+      [
+        'Direct connections',
+        'Calls, screen sharing and media from a device may travel directly between participants or through a relay. Direct connections can expose network addresses to peers. Connection services process network information to establish and maintain the session.',
+      ],
+      [
+        'INFLIX World',
+        'Other members can discover your invitations and view profile details such as your photo, country, languages and interests. Connection requests identify the sender and the invitation. Private messages are shared with the connected person. You can edit your profile, hide online and last-seen information, close posts or remove connections.',
+      ],
+      [
+        'IZO conversations',
+        'Private AI keeps your conversation out of the shared room chat. Room AI shares it with room participants. INFLIX processes prompts, conversation context and attachments to generate and restore replies. Depending on the request, configured AI providers such as Groq, Cloudflare or OpenRouter may process this content. Search queries may go to Tavily. Avoid submitting secrets or personal data about others.',
+      ],
+      [
+        'Operations and feedback',
+        'We use connection records, IP addresses and technical events to deliver the service, troubleshoot errors and limit abuse. We use Vercel Analytics to understand site usage. Feedback includes your selected category, message and any contact details you provide. Feedback can be stored and forwarded to the team by email.',
+      ],
+      [
+        'Service providers',
+        'Hosting, storage, email, analytics, search and AI providers may process information in other countries. Embedded media and external sites can receive your IP address, browser details and requests under their own policies. We may disclose information when legally required or necessary to address fraud or safety concerns.',
+      ],
+      [
+        'How long data lasts',
+        'World invitations and direct messages expire from active view after 24 hours. Cleanup runs separately, and request history can remain. Room and IZO data have separate session and cleanup periods. Account records, feedback and security records may remain after you leave a room. Clearing browser storage does not erase server records or copies other people saved.',
+      ],
+      [
+        'Your choices and requests',
+        'You can control device permissions in your browser and manage storage through the Cookie Policy. Use Feedback below to request access, correction, deletion or a copy of your data, or to raise an objection. Include a reply address. We may need to verify your identity. Depending on where you live, you may also contact your local privacy authority.',
+      ],
+      [
+        'Children and updates',
+        'If you believe a child has shared personal information without appropriate permission, contact us through Feedback so the team can investigate. We will revise this page as our practices change and update the date above.',
+      ],
+    ],
+  },
+  cookies: {
+    title: 'Cookie Policy',
+    icon: Cookie,
+    intro:
+      'How INFLIX remembers your sign-in, reconnects you to a room and saves preferences on your device.',
+    sections: [
+      [
+        'Cookies and browser storage',
+        'Cookies can travel with requests to a website. Session storage belongs to a browser tab. Local storage can persist across visits on the same browser and device. INFLIX uses these technologies for different parts of the experience.',
+      ],
+      [
+        'Sign-in cookie',
+        'The inflix_session cookie identifies your signed-in session. It has a maximum lifetime of 30 days when issued. It is marked HttpOnly so page scripts cannot read it. Signing out clears the cookie. Blocking it can prevent account access and use of INFLIX World.',
+      ],
+      [
+        'Room identity',
+        'Session storage uses inflix-identity to keep your guest name and participant credentials available when the tab reloads. Closing the tab normally clears this data, although browser session restoration can bring it back. Clearing it can affect your ability to rejoin as the same participant.',
+      ],
+      [
+        'Saved preferences',
+        'Local storage remembers fullscreen chat visibility in inflix-fullscreen-chat, installation status in inflix-install-done and room appearance choices under inflix:background. These values can remain until you reset the preference, clear site data or your browser removes them.',
+      ],
+      [
+        'Analytics and embedded players',
+        'INFLIX uses Vercel Analytics for site usage information. A player you open from another service can use its own cookies or storage to load media, remember preferences or recognize an account. Those providers control their own storage and retention settings.',
+      ],
+      [
+        'Manage your settings',
+        'In your browser’s privacy or site settings, find INFLIX under stored site data. You can remove its data, block cookies or limit third-party storage. This can sign you out, reset preferences or interrupt embedded playback. On a shared device, leave the room and sign out before clearing site data.',
+      ],
+      [
+        'Questions and updates',
+        'For information about data stored on our servers, read the Privacy Policy. If you notice unexpected storage, use Feedback below and include the browser and feature involved. Never send a cookie value, session token or verification code. We update this page when storage practices change.',
+      ],
+    ],
+  },
+};
+
+type Page = keyof typeof pages;
+const path = location.pathname.replace(/\/$/, '').slice(1);
+export const legalPath = (Object.keys(pages) as Page[]).find((key) => key === path);
+
+export function LegalPage({ page }: { page: Page }) {
+  const { title, intro, icon: Icon, sections } = pages[page];
+  useEffect(() => {
+    document.title = title + ' · INFLIX';
+  }, [title]);
+  return (
+    <div className="legal-page" id="top">
+      <header>
+        <a className="legal-brand" href="/">
+          <img src="/icon-192.png" alt="" />
+          INFLIX
+        </a>
+        <a className="legal-return" href="/">
+          <ArrowLeft size={15} /> Back to home
+        </a>
+      </header>
+      <main>
+        <nav aria-label="Legal pages">
+          {(Object.keys(pages) as Page[]).map((key) => (
+            <a key={key} href={'/' + key} aria-current={key === page ? 'page' : undefined}>
+              {pages[key].title}
+            </a>
+          ))}
+        </nav>
+        <div className="legal-date">
+          <Icon size={17} /> Updated 26 December 2026
+        </div>
+        <h1>{title}</h1>
+        <p className="legal-intro">{intro}</p>
+        <div className="legal-body">
+          <aside>
+            <strong>On this page</strong>
+            {sections.map(([heading], i) => (
+              <a key={heading} href={'#section-' + i}>
+                {heading}
+              </a>
+            ))}
+          </aside>
+          <article>
+            {sections.map(([heading, text], i) => (
+              <section key={heading} id={'section-' + i}>
+                <h2>{heading}</h2>
+                <p>{text}</p>
+              </section>
+            ))}
+            <footer>
+              <FeedbackWidget inline />
+              <a href="#top">
+                Back to top <ArrowUp size={15} />
+              </a>
+            </footer>
+          </article>
+        </div>
+      </main>
+    </div>
+  );
+}

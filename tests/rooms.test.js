@@ -671,3 +671,15 @@ test('chat message IDs support safe retries and prevent identity collisions', as
     1
   );
 });
+
+test('only the host can set and restore the original room background', async () => {
+  const { host, room } = await setup();
+  assert.equal((await emit(host, 'room:theme', { name: 'unknown' })).ok, false);
+  assert.equal((await emit(host, 'room:theme', { name: 'Indigo' })).ok, true);
+  const viewer = await guest(room);
+  assert.equal(viewer.room.theme.name, 'Indigo');
+  assert.equal((await emit(viewer.socket, 'room:theme', { name: 'default' })).ok, false);
+  const restored = nextEvent(viewer.socket, 'room:state');
+  assert.equal((await emit(host, 'room:theme', { name: 'default' })).ok, true);
+  assert.equal((await restored).theme.name, 'default');
+});

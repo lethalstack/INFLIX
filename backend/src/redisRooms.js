@@ -1,3 +1,4 @@
+import { prepareTheme, themeInfo, themeImage } from './roomTheme.js';
 import { roomReaction } from './reaction.js';
 import { queuePoster } from './queuePoster.js';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -103,6 +104,8 @@ export async function attachRedisRooms(
     participants: Object.values(room.people).map(
       ({ token, socketId, offlineSince, ...person }) => person,
     ),
+    supportsThemes: true,
+    theme: themeInfo(room),
     messages: full ? room.messages : room.messages.slice(-STATE_MESSAGES),
     playlist: room.playlist,
     currentId: room.currentId,
@@ -540,6 +543,16 @@ export async function attachRedisRooms(
       });
     });
 
+    event('room:theme-image', async (data) => themeImage(await current(), data?.version));
+    event('room:theme', async (data) => {
+      const { code } = await current('host');
+      const theme = await prepareTheme(data);
+      const apply = (room) => {
+        if (room.code !== code) throw new Error('Room changed.');
+        room.theme = { ...theme, owner: room.hostId };
+      };
+      await change(apply, { need: 'host' });
+    });
     event('room:settings', async (data) => {
       const input = z
         .object({

@@ -1,3 +1,4 @@
+import { Skeleton } from './Skeleton';
 import './LandingParallax.css';
 import './MobileLanding.css';
 import {
@@ -12,12 +13,14 @@ import {
 } from 'react';
 import {
   ArrowRight,
+  Sofa,
   ArrowUpRight,
   Instagram,
   Play,
   Radio,
   UsersRound,
   Lightbulb,
+  SquarePen,
   Bug,
   MessageCircle,
   Send,
@@ -205,10 +208,10 @@ function Actions({ onCreate, onJoin }: { onCreate: () => void; onJoin: () => voi
   return (
     <>
       <button className="button primary l-btn" onClick={onCreate}>
-        Create a room <ArrowUpRight size={18} />
+        Let’s hang out <Sofa size={21} aria-hidden="true" />
       </button>
       <button className="button secondary l-btn" onClick={onJoin}>
-        Join a room
+        Join the gang
       </button>
     </>
   );
@@ -421,7 +424,21 @@ export default function MobileLanding({
       if (event.key === 'Escape') setFeedbackOpen(false);
     };
     window.addEventListener('keydown', onFeedbackKeyDown);
-    return () => window.removeEventListener('keydown', onFeedbackKeyDown);
+    const viewport = window.visualViewport;
+    const sheet = root.current?.querySelector<HTMLElement>('.m-feedback-backdrop');
+    const fit = () => {
+      if (!viewport || !sheet) return;
+      sheet.style.top = viewport.offsetTop + 'px';
+      sheet.style.height = viewport.height + 'px';
+    };
+    fit();
+    viewport?.addEventListener('resize', fit);
+    viewport?.addEventListener('scroll', fit);
+    return () => {
+      viewport?.removeEventListener('resize', fit);
+      viewport?.removeEventListener('scroll', fit);
+      window.removeEventListener('keydown', onFeedbackKeyDown);
+    };
   }, [feedbackOpen]);
 
   // A short notice for the account buttons until they are connected.
@@ -629,14 +646,14 @@ export default function MobileLanding({
         <div className="m-menu-auth" aria-label="Menu actions">
           <button
             type="button"
-            className="m-menu-auth__pill m-menu-auth__feedback"
+            className="m-menu-auth__feedback"
             onClick={() => {
               closeMenu();
               setFeedbackOpen(true);
             }}
             aria-label="Send feedback"
           >
-            <Lightbulb size={17} strokeWidth={1.9} />
+            <SquarePen size={14} aria-hidden="true" /> Feedback
           </button>
           <button
             type="button"
@@ -687,7 +704,7 @@ export default function MobileLanding({
                   </div>
                   <textarea
                     className="m-feedback-textarea"
-                    placeholder="Talk to us..."
+                    aria-label="Your feedback" placeholder="Talk to us..."
                     value={feedbackMessage}
                     onChange={(event) => setFeedbackMessage(event.target.value)}
                     maxLength={2000}
@@ -696,7 +713,7 @@ export default function MobileLanding({
                   {feedbackError && <p className="m-feedback-error" role="alert">{feedbackError}</p>}
                   <div className="m-feedback-actions">
                     <button type="submit" className="m-feedback-submit" disabled={feedbackStatus === 'sending' || feedbackMessage.trim().length < 5}>
-                      {feedbackStatus === 'sending' ? 'Sending...' : 'Send'}
+                      {feedbackStatus === 'sending' ? <Skeleton message="Sending feedback…" /> : 'Send'}
                       {feedbackStatus !== 'sending' && <Send size={13} />}
                     </button>
                     <button type="button" className="m-feedback-skip" onClick={closeFeedback}>Cancel</button>
@@ -751,6 +768,7 @@ export default function MobileLanding({
             <div className="l-actions">
               <Actions onCreate={onCreate} onJoin={onJoin} />
             </div>
+  <small className="landing-caption">Made for absolute entertainment.</small>
             <div className="l-hero-trust" aria-label="INFLIX benefits">
               <span>No sign-up needed</span>
               <i aria-hidden="true" />
@@ -936,7 +954,7 @@ export default function MobileLanding({
         </section>
 
         {/* IZO — personal and shared curiosity */}
-        <section className="l-new-feature l-izo content-width">
+        <section id="izo" className="l-new-feature l-izo content-width">
           <div className="l-new-copy" data-reveal>
             <span className="l-kick">Meet IZO</span>
             <h2 className="l-h2">Every story sparks a little curiosity.</h2>
@@ -963,7 +981,7 @@ export default function MobileLanding({
         </section>
 
         {/* INFLIX World — shared interests, new connections */}
-        <section className="l-new-feature l-world content-width">
+        <section id="inflix-world" className="l-new-feature l-world content-width">
           <div className="l-new-copy">
             <span className="l-kick">INFLIX World</span>
             <h2 className="l-h2">Somewhere, someone wants to watch what you do.</h2>
@@ -1120,6 +1138,8 @@ export default function MobileLanding({
                   <h3>Product</h3>
                   <a href="#how-it-works">How it works</a>
                   <a href="#made-for-you">Features</a>
+                  <a href="#izo">IZO AI</a>
+                  <a href="#inflix-world">INFLIX World</a>
                   <a href="#community">Community</a>
                 </div>
 
@@ -1147,9 +1167,9 @@ export default function MobileLanding({
 
                 <div className="l-footer-column">
                   <h3>Legal</h3>
-                  <a href="#terms">Terms of Service</a>
-                  <a href="#privacy">Privacy Policy</a>
-                  <a href="#cookies">Cookie Policy</a>
+                  <a href="/terms">Terms of Service</a>
+                  <a href="/privacy">Privacy Policy</a>
+                  <a href="/cookies">Cookie Policy</a>
                 </div>
               </div>
             </div>

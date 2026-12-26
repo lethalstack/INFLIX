@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 async function enterRoom(page: Page) {
   await page.goto('/');
-  await page.getByRole('main').getByRole('button', { name: 'Create a room', exact: true }).click();
+  await page.getByRole('main').getByRole('button', { name: 'Let’s hang out', exact: true }).click();
   await page.getByLabel('Your name').fill('Light');
   await page.getByRole('button', { name: 'Create my room' }).click();
   await expect(page.locator('.world-button')).toBeVisible();
@@ -23,9 +23,9 @@ for (const width of [390, 1440]) {
     await expect(page.locator('.inflix-ai.is-open')).toBeVisible();
     await world.click();
     await expect(page.locator('.inflix-ai')).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: 'INFLIX World' })).toBeVisible();
+    await expect(page.locator('.ws-search')).toBeVisible();
     const nav = page.getByRole('navigation', { name: 'World sections' });
-    await expect(nav.getByRole('button')).toHaveText([...destinations.slice(1), 'Discovery']);
+    await expect(nav.getByRole('button')).toHaveText(destinations);
     for (const name of [...destinations].reverse()) {
       await nav.getByRole('button', { name }).click();
       await expect(page.getByRole('region', { name, exact: true })).toBeVisible();
@@ -60,9 +60,11 @@ test('World guest can cancel or sign in and return to the selected section', asy
   const identity = await page.evaluate(() => sessionStorage.getItem('inflix-identity'));
   await page.locator('.world-button').click();
   await page.locator('.world-nav').getByText('Requests').click();
+  await page.getByRole('dialog', {name:'Login required'}).getByText('Sign in',{exact:true}).click();
   await page.getByRole('button', { name: /Back to INFLIX/ }).click();
   await expect(page.locator('.world-welcome')).toBeVisible();
   await page.locator('.world-nav').getByText('Connections').click();
+  await page.getByRole('dialog', {name:'Login required'}).getByText('Sign in',{exact:true}).click();
   await page.locator('.auth-input[type=email]').fill(user.email);
   await page.locator('.auth-input[type=password]').fill('TestOnlyPass123!');
   await page.locator('.auth-submit').click();
@@ -99,7 +101,7 @@ test('World reverses its reveal and respects reduced motion', async ({ page }) =
   const panel = page.locator('.world-panel');
   await globe.click();
   await expect(panel).toHaveAttribute('data-expanded', '');
-  await expect(panel.getByText('Never Watch Alone.')).toBeVisible();
+  await expect(panel.getByText('Never Watch Alone.')).toHaveCount(0);
   await panel.evaluate((el) => {
     const motion = el.getAnimations()[0];
     motion.pause();
@@ -141,8 +143,13 @@ test('World layouts and mobile swipe keep all five destinations usable', async (
     favourites: 'Interstellar, Arrival',
   };
   const title = 'Demon Slayer';
-  await page.route('**/api/world', (route) => {
-    const { section } = route.request().postDataJSON();
+  let delayOutgoing = false;
+  await page.route('**/api/world', async (route) => {
+    const { section, action, sent } = route.request().postDataJSON();
+    if (sent && delayOutgoing) await new Promise(resolve => setTimeout(resolve, 900));
+    if (action === 'posters') return route.fulfill({ json: {
+      items: ['RRR', 'RRR 2'].map(title => ({ title, type: 'Movie', poster: '/test-' + title + '.jpg' }))
+    }});
     const mine = section === 'My Posts';
     return route.fulfill({
       json: {
@@ -153,6 +160,7 @@ test('World layouts and mobile swipe keep all five destinations usable', async (
             ? [
                 {
                   id: 'p',
+                  poster: '/wallpapers/glacier.webp',
                   title,
                   owner: mine ? user.id : 'sam',
                   invitation: 'Anyone up for the first episode tonight?',
@@ -167,7 +175,9 @@ test('World layouts and mobile swipe keep all five destinations usable', async (
             : undefined,
         requests:
           section === 'Requests'
-            ? [{ id: 'r', title, owner: user.id, sender: 'sam', status: 'Accepted' }]
+            ? [sent ?
+               { id: 'out', title: 'Outgoing movie', owner: 'sam', sender: user.id, status: 'Accepted' } :
+               { id: 'r', title, owner: user.id, sender: 'sam', status: 'Accepted' }]
             : undefined,
         connections:
           section === 'Connections'
@@ -190,42 +200,74 @@ test('World layouts and mobile swipe keep all five destinations usable', async (
     await page.setViewportSize({ width, height: 844 });
     await page.locator('.world-button').click();
     const panel = page.locator('.world-panel');
-    await expect(panel.locator('.world-welcome')).toBeVisible();
+    await expect(panel.locator('.ws-search')).toBeVisible();
     await panel.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
-    for (const name of ['Welcome', ...destinations]) {
-      if (name !== 'Welcome') {
-        if (width < 500 && name !== 'Discovery') {
-          if (touch) {
+    for (const name of destinations) {
+      if (width === 1440 && name === 'Requests') {
+        const tab = panel.getByRole('button', {name:'My Posts', exact:true});
+        await tab.hover();
+        await expect(tab.locator('svg')).toHaveCSS('color', 'rgb(255, 41, 72)');
+        await expect(tab).toHaveCSS('background-color', 'rgba(255, 255, 255, 0.07)');
+        await page.mouse.move(0, 0);
+      }
+      if (width < 500 && name !== 'Discovery') {
+        if (touch) {
+          await touch.send('Input.dispatchTouchEvent', {
+            type: 'touchStart',
+            touchPoints: [{ x: 230, y: 335 }],
+          });
+          for (const x of [200, 160, 120, 60])
             await touch.send('Input.dispatchTouchEvent', {
-              type: 'touchStart',
-              touchPoints: [{ x: 230, y: 335 }],
+              type: 'touchMove',
+              touchPoints: [{ x, y: 340 }],
             });
-            for (const x of [200, 160, 120, 60])
-              await touch.send('Input.dispatchTouchEvent', {
-                type: 'touchMove',
-                touchPoints: [{ x, y: 340 }],
-              });
-            await expect(panel.locator('.world-pages > .world-preview[inert]')).toHaveCount(1);
-            await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-          } else {
-            await panel.dispatchEvent('touchstart', {
-              touches: [{ identifier: 0, clientX: 230, clientY: 300 }],
-            });
-            await panel.dispatchEvent('touchend', {
-              changedTouches: [{ identifier: 0, clientX: 60, clientY: 320 }],
-            });
-          }
-        } else await panel.getByRole('button', { name, exact: true }).click();
-        await expect(panel.locator('.world-preview:not([inert]) .ws')).toHaveAttribute(
-          'aria-label',
-          name,
-        );
-        await expect(panel.locator('.ws article,.ws-profile')).toBeVisible();
-        expect(
-          await panel.locator('.ws').evaluate((el) => el.scrollWidth - el.clientWidth),
-        ).toBeLessThanOrEqual(1);
-        if (name === 'My Posts')
-          expect((await panel.locator('.ws-create').boundingBox())!.width).toBeGreaterThan(90);
+          await expect(panel.locator('.world-pages > .world-preview[inert]')).toHaveCount(1);
+          const incoming = await panel.locator('.world-preview[inert]').elementHandle();
+          await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+          await expect.poll(() => incoming?.evaluate(el => el.isConnected && !el.inert)).toBe(true);
+        } else {
+          await panel.dispatchEvent('touchstart', {
+            touches: [{ identifier: 0, clientX: 230, clientY: 300 }],
+          });
+          await panel.dispatchEvent('touchend', {
+            changedTouches: [{ identifier: 0, clientX: 60, clientY: 320 }],
+          });
+        }
+      } else await panel.getByRole('button', { name, exact: true }).click();
+      await expect(panel.locator('.world-preview:not([inert]) .ws')).toHaveAttribute(
+        'aria-label',
+        name,
+      );
+      await expect(panel.locator('.ws article,.ws-profile')).toBeVisible();
+      expect(
+        await panel.locator('.ws').evaluate((el) => el.scrollWidth - el.clientWidth),
+      ).toBeLessThanOrEqual(1);
+      if (name === 'My Posts')
+        expect((await panel.locator('.ws-create').boundingBox())!.width).toBeGreaterThan(90);
+      if (name === 'Discovery') {
+        await panel.getByRole('button', { name: 'View poster for ' + title }).click();
+        await expect(panel.locator('figcaption')).toHaveText(title);
+        const viewer = panel.locator('.ws-viewer');
+        await expect(viewer).toBeInViewport({ratio: 1});
+        await page.screenshot({path:test.info().outputPath(width + '-Poster.png'), animations:'disabled'});
+        await page.goBack();
+        await expect(panel.locator('.ws-viewer')).toHaveCount(0);
+        await expect(panel.locator('.ws-discovery')).toBeVisible();
+      }
+      if (name === 'Requests') {
+        delayOutgoing = true;
+        await panel.getByText('Outgoing', {exact:true}).click();
+        await expect(panel.getByText('No outgoing requests')).toHaveCount(0);
+        await expect(panel.getByText('Outgoing movie')).toBeVisible({timeout:500});
+        delayOutgoing = false;
+        await panel.getByText('Incoming', {exact:true}).click();
+        if (width < 500) {
+          await panel.getByLabel('View profile of Sam').click();
+          const profile = panel.locator('.ws-profile');
+          await profile.dispatchEvent('touchstart', { touches: [{identifier:0,clientX:40,clientY:320}] });
+          await profile.dispatchEvent('touchend', { changedTouches: [{identifier:0,clientX:190,clientY:325}] });
+          await expect(panel.locator('.ws-request')).toBeVisible();
+        }
       }
       if (name === 'My Posts') {
         await panel.locator('.ws-create').click();
@@ -233,6 +275,18 @@ test('World layouts and mobile swipe keep all five destinations usable', async (
           path: test.info().outputPath(width + '-Create.png'),
           animations: 'disabled',
         });
+        await panel.getByLabel('Movie or series').fill('RRR');
+        await panel.locator('.ws-matches button').first().click();
+        await expect(panel.locator('.ws-matches')).toHaveCount(0);
+        await expect(panel.locator('img.ws-blank')).toHaveAttribute('src', '/test-RRR.jpg');
+        await panel.getByRole('button',{name:'Remove',exact:true}).click();
+        await expect(panel.locator('.ws-matches button')).toHaveCount(2);
+        await expect(panel.locator('input[name=poster]')).toHaveValue('');
+        await panel.getByLabel('Movie or series').fill('RRR 2');
+        await expect(panel.locator('.ws-matches button')).toHaveCount(2);
+        await expect(panel.locator('textarea[name=invitation]')).toHaveAttribute('maxlength','200');
+        await panel.locator('textarea[name=invitation]').fill('a'.repeat(200));
+        await expect(panel.getByText(/reached the 200-character limit/)).toBeVisible();
         await panel.getByText('Cancel', { exact: true }).click();
       }
       if (width !== 320)
@@ -319,4 +373,90 @@ test('returning to a silent connection restores the room without waiting for hea
   await expect(page.getByText('1 online', { exact: true }).first()).toBeVisible();
   await expect(page).toHaveURL(url);
   await expect(page.getByRole('button', { name: 'Room settings' })).toBeVisible();
+});
+
+test('World keeps cached posts through rate limits and avoids duplicate tab activity', async ({ page }) => {
+  await page.route('**/api/auth/me', route => route.fulfill({ json: { ok: true, user } }));
+  let presence = 0, views = 0;
+  await page.route('**/api/world', route => {
+    const { action, section } = route.request().postDataJSON();
+    if (action === 'heartbeat') presence++;
+    if (action === 'view' && section === 'Discovery' && ++views === 2)
+      return route.fulfill({ status: 429, headers: { 'Retry-After': '1' }, json: { error: 'Please pause for a moment.' } });
+    return route.fulfill({ json: { people: {}, posts: section === 'Discovery' ? [] : undefined, now: Date.now() } });
+  });
+  await enterRoom(page);
+  await page.locator('.world-button').click();
+  await expect.poll(() => views).toBe(1);
+  const nav = page.getByRole('navigation', { name: 'World sections' });
+  await nav.getByRole('button', { name: 'Requests' }).click();
+  await nav.getByRole('button', { name: 'Discovery' }).click();
+  await expect.poll(() => views).toBe(2);
+  await expect(page.getByText('No invitations here yet')).toBeVisible();
+  await expect(page.getByText(/Please pause/)).toHaveCount(0);
+  await expect.poll(() => views).toBe(3);
+  expect(presence).toBe(1);
+});
+
+test('World opens immediately in Discovery when signed in', async ({page}) => {
+  await page.route('**/api/auth/me', route => route.fulfill({json:{ok:true,user}}));
+  await enterRoom(page);
+  await page.locator('.world-button').click();
+  await expect(page.locator('.world-welcome')).toHaveCount(0);
+  await expect(page.locator('.ws-search')).toBeVisible();
+});
+
+test('World room loader cycles during disconnection and respects reduced motion', async ({ page }) => {
+  await enterRoom(page);
+  const original = await page.locator('.player-shell').elementHandle();
+  await page.context().setOffline(true);
+  const reel = page.locator('.load-dialog .load-strip');
+  await expect(reel).toBeVisible();
+  await expect(reel.locator('svg').first()).toHaveCSS('color', 'rgb(240, 24, 53)');
+  const sample = () => reel.evaluate(el => getComputedStyle(el).transform);
+  const start = await sample();
+  await expect.poll(sample).not.toBe(start);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(reel).toHaveCSS('animation-name', 'none');
+  await page.context().setOffline(false);
+  await expect(reel).toHaveCount(0);
+  expect(await original!.evaluate(el => el.isConnected)).toBe(true);
+});
+
+test('World pending views show shaped placeholders and keep navigation available', async ({ page }) => {
+  await page.route('**/api/auth/me', route => route.fulfill({ json: { user } }));
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/world', async route => {
+    const { section, action, id } = route.request().postDataJSON();
+    if (action === 'view' && (section !== 'Connections' || id)) await held;
+    await route.fulfill({ json: {
+      now: Date.now(), people: { sam: { name: 'Sam', country: 'IN' } },
+      connections: [{ id: 'c', partner: 'sam', title: 'Movie' }], messages: [],
+    }});
+  });
+  await enterRoom(page);
+  await page.locator('.world-button').click();
+  const panel = page.locator('.world-panel');
+  const nav = panel.locator('.world-nav');
+  await expect(panel.locator('.ph-post')).toBeVisible();
+  await expect(panel.locator('.ph-art').first()).toHaveCSS('animation-name', 'placeholder-sweep');
+  await expect(panel.locator('.inflix-load')).toHaveCount(0);
+  await panel.locator('.ph-post').screenshot({path: test.info().outputPath('discovery-loading.png')});
+  await nav.getByText('My Posts').click();
+  await expect(panel.locator('.ph-mine')).toBeVisible();
+  await expect(panel.locator('.ws-create')).toBeEnabled();
+  await nav.getByText('Requests').click();
+  await expect(panel.getByLabel('Loading incoming requests…')).toBeVisible();
+  await panel.getByText('Outgoing', { exact: true }).click();
+  await expect(panel.getByLabel('Loading outgoing requests…')).toBeVisible();
+  await nav.getByText('My Profile').click();
+  await expect(panel.locator('.ph-profile')).toBeVisible();
+  await nav.getByText('Connections').click();
+  await panel.getByLabel('Open chat with Sam').click();
+  await expect(panel.locator('.ph-chat')).toBeVisible();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(panel.locator('.ph-chat i').first()).toHaveCSS('animation-name', 'none');
+  release();
+  await expect(panel.locator('.ph-chat')).toHaveCount(0);
 });

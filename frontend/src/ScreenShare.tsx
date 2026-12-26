@@ -1,3 +1,4 @@
+import { Skeleton } from './Skeleton';
 import ReactionLayer from './ReactionBurst';
 import { useEffect, useRef, useState } from 'react';
 import { Maximize, Minimize, RotateCw, Volume2, VolumeX } from 'lucide-react';
@@ -565,7 +566,7 @@ export function ScreenStage({
               Reconnect to shared screen
             </button>
           ) : (
-            'Connecting to shared screen…'
+            <Skeleton shape="media" message="Connecting to shared screen…" />
           )}
         </div>
       )}

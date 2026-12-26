@@ -1,3 +1,4 @@
+import { Skeleton } from './Skeleton';
 import { useRoomBack } from './useRoomBack';
 import ReactionLayer from './ReactionBurst';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -6,7 +7,6 @@ import {
   Camera,
   Sparkles,
   Film,
-  LoaderCircle,
   Maximize2,
   Minimize2,
   Music2,
@@ -105,6 +105,7 @@ export default function Player({
   const containerRef = useRef<HTMLDivElement>(null);
   const state = useRef(room.playback);
   const playbackQueue = useRef<Promise<void>>(Promise.resolve());
+  const [syncing, setSyncing] = useState(false);
   const pendingPlayback = useRef(new Set<symbol>());
   const playbackMounted = useRef(false);
 
@@ -292,7 +293,7 @@ export default function Player({
   const recoverLoop = useRef(() => {});
   const endedRef = useRef(() => {});
   recoverLoop.current = () => {
-    if (room.playlist.length === 1 && local) endedRef.current();
+    if (local && room.playlist.length) endedRef.current();
   };
   endedRef.current = () => {
     if (!advances) return;
@@ -304,7 +305,10 @@ export default function Player({
       lastSeek.current = Date.now();
       engineRef.current?.seek(0);
       void update({ playing: true, position: 0 });
-    } else void next();
+    } else {
+      restartAt.current = Date.now();
+      void next();
+    }
   };
   // YouTube's own controls are off, but its player can still be started or paused on this device
   // alone (its play button while playback is blocked, a headset or notification button): share
@@ -507,7 +511,7 @@ export default function Player({
       playback: incoming,
     };
 
-    if (changed) pendingPlayback.current.clear();
+    if (changed) { pendingPlayback.current.clear(); setSyncing(false); }
 
     if (pendingPlayback.current.size > 0) return;
 
@@ -722,8 +726,8 @@ export default function Player({
         'allow-scripts allow-same-origin allow-presentation allow-forms',
       );
 
+      iframe.onload = iframe.onerror = () => { if (!disposed) setLoading(false); };
       host.replaceChildren(iframe);
-      setLoading(false);
     } else if (embedded) {
       const events = {
         ready: (engine: YouTubeEngine) => {
@@ -903,6 +907,7 @@ export default function Player({
     const connectionId = socket.id;
     const mutation = Symbol('playback');
     pendingPlayback.current.add(mutation);
+    setSyncing(true);
 
     const operation = playbackQueue.current.then(async () => {
       const context = playbackContext.current;
@@ -983,6 +988,7 @@ export default function Player({
       if (!pendingPlayback.current.delete(mutation)) return;
       if (!playbackMounted.current) return;
       if (pendingPlayback.current.size > 0) return;
+      setSyncing(false);
 
       const confirmed = confirmedPlayback.current;
 
@@ -1081,7 +1087,8 @@ export default function Player({
   }
   async function next() {
     const index = room.playlist.findIndex((m) => m.id === room.currentId);
-    const item = room.playlist[index + 1];
+    if (index < 0) return;
+    const item = room.playlist[(index + 1) % room.playlist.length];
     if (item) {
       try {
         await request('media:select', { id: item.id });
@@ -1326,10 +1333,21 @@ export default function Player({
     wake();
   };
 
+  const [showPause, setShowPause] = useState(false);
+  const pauseTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => {
+    setShowPause(false);
+    return () => clearTimeout(pauseTimer.current);
+  }, [media?.id, playback.playing]);
+  function revealControls() {
+    wake();
+    if (!playback.playing) return;
+    setShowPause(true);
+    clearTimeout(pauseTimer.current);
+    pauseTimer.current = setTimeout(() => setShowPause(false), 2500);
+  }
+
   const audio = media?.kind === 'audio' && !embedded;
-  const screenClick = () => {
-    if (canControl || blocked) void toggle();
-  };
   return (
     <div
       className={`player-shell ${controlsHidden || aiOpen ? 'controls-hidden' : ''} ${aiOpen ? 'ai-open' : ''} ${isFullscreen ? 'is-fullscreen' : ''} ${pinned ? 'is-pinned' : ''} ${!media ? 'is-empty' : ''}`}
@@ -1399,7 +1417,7 @@ export default function Player({
             playback is blocked it steps aside: some phones only start after a tap on YouTube.
             Never over a plain iframe, whose own controls must stay clickable. */}
         {embedded && !blocked && !plainEmbed && (
-          <div className="youtube-shield" onClick={screenClick} />
+          <div className="youtube-shield" onClick={revealControls} />
         )}
         <video
           ref={videoRef}
@@ -1442,7 +1460,7 @@ export default function Player({
               );
             }
           }}
-          onClick={screenClick}
+          onClick={revealControls}
         />
         {!media && (
           <div className="player-empty">
@@ -1455,15 +1473,11 @@ export default function Player({
             </p>
 
             {canAdd && (
-              <button className="button primary" onClick={onAdd}>
+              <button className="add-source" onClick={onAdd}>
                 Dive IN
                 <Upload size={17} aria-hidden="true" />
               </button>
             )}
-
-            <span className="empty-formats">
-              MOVIES <i /> VIDEOS <i /> SONGS <i /> LIVESTREAMS
-            </span>
           </div>
         )}
         {audio && (
@@ -1477,7 +1491,7 @@ export default function Player({
             <span>Good taste is better shared.</span>
           </div>
         )}
-        {!!media && !playback.playing && !error && !loading && !needsFile && !plainEmbed && !covered && (
+        {!!media && (!playback.playing || (showPause && !controlsHidden && !aiOpen && canControl)) && !error && !loading && !needsFile && !plainEmbed && !covered && (
           <button
             className={videoId ? 'center-play center-play-youtube' : 'center-play'}
             onClick={toggle}
@@ -1486,23 +1500,19 @@ export default function Player({
               blocked
                 ? 'Enable playback on this device'
                 : canControl
-                  ? 'Play for everyone'
+                  ? playback.playing ? 'Pause video' : 'Play for everyone'
                   : 'Waiting for host to play'
             }
           >
-            <Play size={29} fill="currentColor" />
+            {playback.playing && !blocked ? <Pause size={24} fill="currentColor" /> : <Play size={29} fill="currentColor" />}
           </button>
         )}
-        {/* YouTube draws its own buffering indicator inside the iframe. */}
-        {loading && !videoId && !error && media && !needsFile && (
-          <div className="player-buffer">
-            <LoaderCircle className="spin" size={28} />
-            <span>
-              {streamSrc && sharer
-                ? `Streaming from ${sharer.name}’s device…`
-                : 'Getting your moment ready…'}
-            </span>
-          </div>
+        {loading && !blocked && !error && media && !needsFile && !covered && (
+          <Skeleton shape="media" message={streamSrc && sharer
+            ? `Streaming from ${sharer.name}’s device…` : 'Preparing your stream…'} />
+        )}
+        {syncing && !loading && !error && (
+          <span className="player-sync"><Skeleton message="Syncing playback…" /></span>
         )}
         {error && !needsFile && (
           <div className="player-error">
@@ -1614,11 +1624,7 @@ export default function Player({
                 className="icon-button skip-control"
                 aria-label="Next in queue"
                 onClick={next}
-                disabled={
-                  !canControl ||
-                  room.playlist.findIndex((m) => m.id === room.currentId) >=
-                    room.playlist.length - 1
-                }
+                disabled={!canControl || room.playlist.length < 2}
               >
                 <SkipForward size={17} />
               </button>

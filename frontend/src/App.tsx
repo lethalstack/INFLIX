@@ -1,6 +1,8 @@
+import { Skeleton } from './Skeleton';
+import { Loading, ConnectionScreen } from './Loading';
 import { handleRoomBack, useRoomBack } from './useRoomBack';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, Info, Copy, Link2, LoaderCircle, Users } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Info, Copy, Link2, Users } from 'lucide-react';
 import { Modal } from './components';
 import { callState, getIdentity, rememberIdentity, request, socket } from './lib';
 import {
@@ -202,11 +204,11 @@ function EntryScreen({
               type="submit"
               disabled={busy || !connected}
             >
-              {busy ? (
-                <LoaderCircle className="spin" size={16} />
+              {!connected ? (
+                <Skeleton message="Connecting…" />
               ) : (
                 <>
-                  {connected ? (create ? 'Create my room' : 'Let me in') : 'Connecting…'}
+                  {create ? 'Create my room' : 'Let me in'}
                   <ArrowRight size={16} />
                 </>
               )}
@@ -263,6 +265,20 @@ export default function App() {
     previousLocalUrls.current = currentUrls;
   }, [room?.code, room?.playlist]);
 
+  const [offline, setOffline] = useState(!navigator.onLine);
+  const [reconnecting, setReconnecting] = useState(false);
+  const [verifyingRoom, setVerifyingRoom] = useState(false);
+  const [sessionCheck, setSessionCheck] = useState<'pending' | 'compact' | 'done'>('pending');
+  useEffect(() => {
+    const update = () => setOffline(!navigator.onLine);
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    update();
+    return () => {
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', update);
+    };
+  }, []);
   const [connected, setConnected] = useState(socket.connected);
   const [authMode, setAuthMode] = useState<'login' | 'signup' | null>(null);
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
@@ -296,9 +312,15 @@ export default function App() {
       }
     }
 
-    restoreSession();
+    // A stalled session check must leave the guest flow accessible.
+    const release = window.setTimeout(() => setSessionCheck('compact'), 15000);
+    void restoreSession().finally(() => {
+      clearTimeout(release);
+      if (!cancelled) setSessionCheck('done');
+    });
 
     return () => {
+      clearTimeout(release);
       cancelled = true;
     };
   }, []);
@@ -417,6 +439,7 @@ export default function App() {
     const connect = async () => {
       if (disposed || restoring || !socket.connected) return;
 
+      setReconnecting(false);
       const restore =
         activeCode.current || (pathCode() && identityRef.current.name ? pathCode() : '');
 
@@ -427,6 +450,7 @@ export default function App() {
 
       restoring = true;
       setConnected(false);
+      setVerifyingRoom(false);
 
       const attemptGeneration = ++generation;
       const connectionId = socket.id;
@@ -486,10 +510,11 @@ export default function App() {
       generation++;
       restoring = false;
       setConnected(false);
+      setVerifyingRoom(false);
     };
 
     let probe = 0;
-    const recover = () => {
+    const recover = (event: Event) => {
       const ticket = ++probe;
       if (disposed || document.visibilityState !== 'visible' || !navigator.onLine) return;
       // A scheduled reconnect may still be backing off after the phone wakes.
@@ -499,6 +524,7 @@ export default function App() {
       }
       const roomCode = activeCode.current;
       if (!roomCode) return;
+      if (event.type === 'online') setVerifyingRoom(true);
       const id = socket.id;
       // A suspended transport can appear connected until the next heartbeat.
       // Never reset a newer connection or one that received traffic in the meantime.
@@ -508,6 +534,7 @@ export default function App() {
       transport.once('packet', received);
       socket.timeout(1800).emit('clock:ping', {}, (error: Error | null) => {
         transport.off('packet', received);
+        if (!disposed && ticket === probe) setVerifyingRoom(false);
         if (!error || responsive || disposed || ticket !== probe || socket.id !== id ||
             !socket.connected || activeCode.current !== roomCode ||
             document.visibilityState !== 'visible' || !navigator.onLine) return;
@@ -551,6 +578,10 @@ export default function App() {
       history.pushState({}, '', '/');
       notify(message);
     };
+    const retrying = () => setReconnecting(true);
+    const stopRetry = () => setReconnecting(false);
+    socket.io.on('reconnect_attempt', retrying);
+    socket.io.on('reconnect_failed', stopRetry);
     socket.on('connect', connect);
     socket.on('disconnect', disconnect);
     socket.on('room:state', state);
@@ -566,6 +597,8 @@ export default function App() {
       document.removeEventListener('visibilitychange', recover);
       window.removeEventListener('pageshow', recover);
       window.removeEventListener('online', recover);
+      socket.io.off('reconnect_attempt', retrying);
+      socket.io.off('reconnect_failed', stopRetry);
       socket.off('connect', connect);
       socket.off('disconnect', disconnect);
       socket.off('room:state', state);
@@ -730,13 +763,16 @@ export default function App() {
   }
   return (
     <>
+      {offline || reconnecting || (room && verifyingRoom) || (!connected && room) ? (
+        <ConnectionScreen message={offline ? 'Connection lost. Reconnecting…' : 'Getting you back in…'} />
+      ) : busy || (!connected && pathCode() && identityRef.current.name) ? (
+        <Loading mode="screen" network message={screen === 'create' ? 'Creating your room…' : 'Joining the room…'} />
+      ) : sessionCheck !== 'done' ? (
+        <Loading mode={sessionCheck === 'pending' ? 'screen' : 'compact'} network message="Getting things ready…" />
+      ) : null}
       {room ? (
         <Suspense
-          fallback={
-            <div role="status" className="room-loading">
-              <LoaderCircle className="spin" size={22} aria-label="Loading room" />
-            </div>
-          }
+          fallback={<Loading mode="screen" network message="Setting the scene…" />}
         >
           <WatchRoom
             onAuth={setAuthMode}

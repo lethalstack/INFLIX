@@ -29,6 +29,8 @@ export type Message = {
 };
 export type Playback = { playing: boolean; position: number; rate: number; updatedAt: number };
 export type Room = {
+  supportsThemes?: boolean;
+  theme?: { name: string; version?: string; owner: string };
   code: string;
   name: string;
   hostId: string;

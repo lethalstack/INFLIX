@@ -1,7 +1,11 @@
+import { Skeleton } from '../Skeleton';
+import { flushSync } from 'react-dom';
+import { generateUUID } from '../lib';
 import { useRoomBack } from '../useRoomBack';
 import { useWorldUpdates } from './useWorldUpdates';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
+  ChevronLeft,
   Languages,
   CalendarClock,
   Clapperboard,
@@ -32,6 +36,8 @@ type Person = {
   preferences?: string;
   genres?: string;
   favourites?: string;
+  social?: string;
+  social2?: string;
 };
 type Post = {
   id: string;
@@ -105,24 +111,48 @@ const countryOptions = Array.from({ length: 676 }, (_, i) =>
 )
   .filter((code) => countryNames.of(code) && !['EU', 'UN', 'ZZ'].includes(code))
   .sort((a, b) => countries.of(a)!.localeCompare(countries.of(b)!));
-const flag = (code: string) => String.fromCodePoint(...[...code].map((c) => 127397 + c.charCodeAt(0)));
+const flag = (code: string) =>
+  String.fromCodePoint(...[...code].map((c) => 127397 + c.charCodeAt(0)));
 function remaining(ms: number) {
   return ms >= 3600000 ? Math.ceil(ms / 3600000) + 'h' : Math.ceil(ms / 60000) + 'm';
 }
-function elapsed(ms: number) {
-  const minutes = Math.max(1, Math.floor(ms / 60000));
-  return minutes < 60
-    ? minutes + 'm'
-    : minutes < 1440
-      ? Math.floor(minutes / 60) + 'h'
-      : Math.floor(minutes / 1440) + 'd';
+function Invitation({ text }: { text: string }) {
+  const [expanded, expand] = useState(false);
+  const chars = Array.from(text);
+  const long = chars.length > 115 || text.split('\n').length > 3;
+  const short = chars.slice(0, 115).join('').split('\n').slice(0, 3).join('\n').trimEnd();
+  return (
+    <p>
+      {long && !expanded ? short + '…' : text}
+      {long && (
+        <>
+          {' '}
+          <button className="ws-expand" aria-expanded={expanded} onClick={() => expand(!expanded)}>
+            {expanded ? 'See less' : 'See more'}
+          </button>
+        </>
+      )}
+    </p>
+  );
 }
+export async function worldHeartbeat(account: string) {
+  await api(account, 'heartbeat').catch(() => {});
+}
+
+class ReadCooldown extends Error {
+  constructor(readonly delay: number) {
+    super('Refreshing automatically…');
+  }
+}
+
 async function api(account: string, action: string, fields: Fields = {}) {
   const res = await fetch('/api/world', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ...fields, action, account }),
   });
+  if (res.status === 429 && action === 'view')
+    throw new ReadCooldown(Math.max(1, Number(res.headers.get('Retry-After')) || 10) * 1000);
   if (res.status === 404) throw new Error('World is unavailable on this server.');
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || 'Please try again.');
@@ -160,6 +190,7 @@ function Photo({
   const chosen = useRef('');
   const [matches, setMatches] = useState<Match[]>([]);
   const [manual, override] = useState(!!initial);
+  const [removed, searchAgain] = useState<{ title: string }>();
   const [status, report] = useState('');
   useEffect(() => {
     if (!poster || manual) return;
@@ -186,7 +217,7 @@ function Photo({
         if (controller.signal.aborted) return;
         setMatches(items);
         const exact = items.find((item) => item.title.toLowerCase() === query.toLowerCase());
-        if (exact) set(exact.poster);
+        if (exact && removed?.title !== query) set(exact.poster);
         report(items.length ? '' : 'No match. You can upload a poster.');
       } catch {
         if (!controller.signal.aborted) report('Search unavailable. You can upload a poster.');
@@ -199,7 +230,7 @@ function Photo({
       controller.abort();
       loading?.(false);
     };
-  }, [account, title, poster, manual, loading]);
+  }, [account, title, poster, manual, loading, removed]);
   const [src, set] = useState(initial || '');
   const [error, fail] = useState(false);
   async function resize(file: File) {
@@ -212,7 +243,9 @@ function Photo({
       const scale = Math.max(canvas.width / bitmap.width, canvas.height / bitmap.height);
       const w = bitmap.width * scale,
         h = bitmap.height * scale;
-      canvas.getContext('2d')!.drawImage(bitmap, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+      canvas
+        .getContext('2d')!
+        .drawImage(bitmap, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
       bitmap.close();
       override(true);
       setMatches([]);
@@ -226,13 +259,17 @@ function Photo({
   return (
     <div className="ws-photo">
       {!poster && viewer && <Avatar person={{ ...viewer, photo: src }} />}
-      {poster && !src && !matches.length && (
+      {poster && status === 'Looking for posters…' ? (
+        <Skeleton shape="poster" message={status} />
+      ) : poster && !src && !matches.length && (
         <span className="ws-blank" role="img" aria-label="Empty poster">
           <ImagePlus />
         </span>
       )}
-      {poster && src && !matches.length && <img className="ws-blank" src={src} alt="Preview" />}
-      {status && <small role="status">{status}</small>}
+      {poster && src && !matches.length && (
+        <img className="ws-blank" referrerPolicy="no-referrer" src={src} alt="Preview" />
+      )}
+      {status && status !== 'Looking for posters…' && <small role="status">{status}</small>}
       {!!matches.length && (
         <div className="ws-matches" aria-label="Poster matches">
           {matches.map((item) => (
@@ -242,6 +279,9 @@ function Photo({
               aria-pressed={src === item.poster}
               onClick={() => {
                 set(item.poster);
+                setMatches([]);
+                report('');
+                fail(false);
                 chosen.current = item.title;
                 onChoose?.(item.title);
               }}
@@ -274,7 +314,9 @@ function Photo({
           type="button"
           onClick={() => {
             set('');
-            override(true);
+            chosen.current = '';
+            override(false);
+            searchAgain({ title: title.trim() });
             setMatches([]);
             report('');
           }}
@@ -287,11 +329,12 @@ function Photo({
   );
 }
 
-export async function preloadWorld(account: string, section: string, cache: Map<string, Snapshot>) {
-  if (cache.has(section)) return;
+export async function preloadWorld(account: string, section: string, cache: Map<string, Snapshot>, sent = false) {
+  const key = sent ? 'Requests:sent' : section;
+  if (cache.has(key)) return;
   try {
-    const snapshot = await api(account, 'view', { section, offset: 0, sent: false });
-    if (!cache.has(section)) cache.set(section, snapshot);
+    const snapshot = await api(account, 'view', { section, offset: 0, sent });
+    if (!cache.has(key)) cache.set(key, snapshot);
   } catch {
     /* The active page handles retries and errors. */
   }
@@ -300,7 +343,9 @@ export default function WorldSpace({ account, section, room, description, cache,
   const [data, setData] = useState<Snapshot | undefined>(() => cache.get(section));
   const [error, setError] = useState('');
   const [offline, setOffline] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [pendingAction, setPendingAction] = useState<{action: string; id: string}>();
+  const busy = !!pendingAction;
+  const interested = pendingAction?.action === 'interest' ? pendingAction.id : '';
   const [revision, refresh] = useState(0);
   useWorldUpdates(preview ? '' : account, section, refresh);
   const [finding, setFinding] = useState(false);
@@ -310,7 +355,19 @@ export default function WorldSpace({ account, section, room, description, cache,
   const [profile, visit] = useState('');
   const [chat, open] = useState('');
   const [sent, outgoing] = useState(false);
+  const [posterView, viewPoster] = useState<{src: string; title: string}>();
+  function switchRequests(next: boolean) {
+    if (sent === next && !offset) return;
+    const saved = cache.get(next ? 'Requests:sent' : 'Requests');
+    setData(saved);
+    if (saved) setLoadedView(JSON.stringify(['', 0, listPage, next, search]));
+    page(0);
+    outgoing(next);
+  }
   const [now, tick] = useState(Date.now);
+  const [clearing, clearDialog] = useState(false);
+  const [scope, chooseScope] = useState('incoming');
+  const [outbox, setOutbox] = useState<Message[]>([]);
   const [confirmation, ask] = useState<{ label: string; prompt: string; run: () => void }>();
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const draft = drafts[chat] || '';
@@ -321,6 +378,11 @@ export default function WorldSpace({ account, section, room, description, cache,
   const input = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
+  // Only replace content for a new view. Polling keeps the current results on screen.
+  const viewKey = JSON.stringify([chat, offset, listPage, sent, search]);
+  const [loadedView, setLoadedView] = useState(viewKey);
+  const waiting = !error && !offline && (!data || loadedView !== viewKey);
+  const showSkeleton = waiting && !editing && !profile && !chat;
   useEffect(() => {
     const timer = setTimeout(() => {
       page(0);
@@ -333,13 +395,13 @@ export default function WorldSpace({ account, section, room, description, cache,
     swipe.current = null;
     const distance = parseFloat(box.style.getPropertyValue('--back')) || 0;
     const done = () => {
+      if (back) flushSync(() => {
+        if (profile) visit('');
+        else selectChat('');
+      });
       box.style.removeProperty('--back');
       delete box.dataset.dragging;
       delete box.dataset.settling;
-      if (back) {
-        if (profile) visit('');
-        else selectChat('');
-      }
     };
     if (!distance || matchMedia('(prefers-reduced-motion: reduce)').matches) return done();
     box.dataset.settling = 'true';
@@ -358,59 +420,85 @@ export default function WorldSpace({ account, section, room, description, cache,
     visit('');
 
     if (chat === id) return;
+    if (!id && inbox) {
+      setData(inbox);
+      setLoadedView(JSON.stringify(['', 0, listPage, sent, search]));
+    }
     page(0);
     showEmoji(false);
     open(id);
   }
-  useRoomBack('worldDetail', !preview && !!(confirmation || emoji || editing || profile || chat), () => {
-    if (confirmation) ask(undefined);
-    else if (emoji) showEmoji(false);
-    else if (editing) edit(undefined);
-    else if (profile) visit('');
-    else selectChat('');
-  });
+  useRoomBack(
+    'worldDetail',
+    !preview && !!(posterView || clearing || confirmation || emoji || editing || profile || chat),
+    () => {
+      if (posterView) viewPoster(undefined);
+      else if (clearing) clearDialog(false);
+      else if (confirmation) ask(undefined);
+      else if (emoji) showEmoji(false);
+      else if (editing) edit(undefined);
+      else if (profile) visit('');
+      else selectChat('');
+    },
+  );
   const end = useRef<HTMLDivElement>(null);
   const latest = data?.messages?.at(-1);
   const last = latest?.connection === chat ? latest.id : undefined;
   useEffect(() => {
     const log = end.current?.parentElement;
-    if (log) log.scrollTop = log.scrollHeight;
-  }, [last, chat, profile]);
-  useEffect(() => {
-    if (preview) return;
-    const ping = () => {
-      if (!document.hidden) void api(account, 'heartbeat').catch(() => {});
+    if (!log) return;
+    const bottom = () => {
+      log.scrollTop = log.scrollHeight;
     };
-    ping();
-    const timer = setInterval(ping, 45000);
-    return () => clearInterval(timer);
-  }, [account, preview]);
+    bottom();
+    const observer = new ResizeObserver(bottom);
+    observer.observe(log);
+    return () => observer.disconnect();
+  }, [last, chat, profile, outbox]);
   useEffect(() => {
     if (preview) return;
     let active = true,
       timer: number,
       delta = 0;
     async function load() {
+      let delay = chat ? 6000 : 45000;
       try {
-        const [next, list] = await Promise.all([
-          api(account, 'view', {
-            section,
-            id: chat,
-            search,
-            offset: section === 'Connections' && !chat ? listPage : offset,
-            sent,
-          }),
-          chat ? api(account, 'view', { section, offset: listPage }) : undefined,
-        ]);
+        const next = await api(account, 'view', {
+          section,
+          id: chat,
+          search,
+          offset: section === 'Connections' && !chat ? listPage : offset,
+          sent,
+        });
         if (!active) return;
         delta = next.now - Date.now();
         tick(next.now);
         setOffline('');
-        if (!chat && !offset && !listPage && !sent && !search) cache.set(section, next);
-        if (list && !listPage) cache.set(section, list);
-        setInbox(list ?? next);
-        setData(list ? { ...next, people: { ...list.people, ...next.people } } : next);
-        if (profile && !next.people[profile] && !list?.people[profile]) visit('');
+        if (!chat && !offset && !listPage && !search)
+          cache.set(sent ? 'Requests:sent' : section, next);
+        if (!chat) setInbox(next);
+        else {
+          // Keep the back-swipe preview current without waiting for a second inbox request.
+          const thread = next.connections?.find((c) => c.id === chat);
+          if (thread)
+            setInbox(
+              (previous) =>
+                previous && {
+                  ...previous,
+                  people: { ...previous.people, ...next.people },
+                  connections: previous.connections?.map((c) => (c.id === chat ? thread : c)),
+                },
+            );
+        }
+        if (next.messages?.length)
+          setOutbox((prev) =>
+            prev.length
+              ? prev.filter((m) => !next.messages?.some((saved) => saved.id === m.id))
+              : prev,
+          );
+        setData(next);
+        setLoadedView(viewKey);
+        if (profile && !next.people[profile]) visit('');
         if (chat && !next.connections?.some((c) => c.id === chat)) {
           open('');
           page(0);
@@ -418,31 +506,70 @@ export default function WorldSpace({ account, section, room, description, cache,
         }
       } catch (e) {
         if (active) {
+          if (e instanceof ReadCooldown) {
+            delay = e.delay;
+            return;
+          }
           setData(undefined);
           setOffline(e instanceof Error ? e.message : 'Unable to refresh World.');
         }
       } finally {
-        if (active) timer = window.setTimeout(load, chat ? 15000 : 45000);
+        if (active) timer = window.setTimeout(load, delay);
       }
     }
-    void load();
+    // Brief swipes through cached pages should not trigger a full refresh.
+    if (section !== 'Requests' && cache.has(section) && !chat && !revision && !sent && !offset && !search && !listPage)
+      timer = window.setTimeout(load, 250);
+    else void load();
     const clock = setInterval(() => tick(Date.now() + delta), 1000);
     return () => {
       active = false;
       clearInterval(clock);
       clearTimeout(timer);
     };
-  }, [account, section, chat, offset, listPage, sent, revision, profile, search, cache, preview]);
+  }, [account, section, chat, offset, listPage, sent, revision, profile, search, cache, preview, viewKey]);
 
+  async function sendMessage() {
+    const body = draft.trim();
+    if (!body || !chat) return;
+    const nonce = generateUUID();
+    const id = account + ':' + nonce;
+    setOutbox((prev) => [
+      ...prev,
+      { id, connection: chat, sender: account, body, created_at: now, expires_at: now + 86400000 },
+    ]);
+    write('');
+    page(0);
+    setError('');
+    try {
+      await api(account, 'send', { id: chat, body, nonce });
+      refresh((n) => n + 1);
+    } catch (e) {
+      setOutbox((prev) => prev.filter((m) => m.id !== id));
+      setDrafts((prev) => ({ ...prev, [chat]: [body, prev[chat]].filter(Boolean).join(' ') }));
+      setError(e instanceof Error ? e.message : 'Message could not be sent.');
+    }
+  }
   async function act(action: string, id = '', fields: Fields = {}) {
     if (busy) return;
-    setBusy(true);
+    setPendingAction({ action, id });
     setError('');
     try {
       await api(account, action, { ...fields, id });
-      if (action === 'send' && !fields.room) {
+      if (action === 'interest' || action === 'clearRequests') cache.delete('Requests:sent');
+      if (action === 'clearRequests') {
+        cache.delete(section);
         page(0);
-        write('');
+      }
+      if (action === 'interest') {
+        cache.delete(section);
+        setData(
+          (old) =>
+            old && {
+              ...old,
+              posts: old.posts?.map((p) => (p.id === id ? { ...p, pending: 1 } : p)),
+            },
+        );
       }
       if (action === 'remove') {
         visit('');
@@ -455,37 +582,41 @@ export default function WorldSpace({ account, section, room, description, cache,
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Please try again.');
     } finally {
-      setBusy(false);
+      setPendingAction(undefined);
     }
   }
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fields = Object.fromEntries(new FormData(e.currentTarget));
     if (finding) return;
-    if (editing === 'profile') void act('profile', '', { ...fields, visible: fields.visible === 'on' });
+    if (editing === 'profile')
+      void act('profile', '', { ...fields, visible: fields.visible === 'on' });
     else void act('save', typeof editing === 'object' ? editing.id : '', fields);
   }
   function person(id: string) {
     const p = data?.people[id] || { name: 'Viewer' };
-    const online = p.seen && now - p.seen < 90000;
+    const online = !!p.seen && now - p.seen < 90000;
     return (
-      <button
-        type="button"
-        className="ws-person"
-        disabled={!!profile || section === 'My Profile'}
-        onClick={() => {
-          visit(id);
-        }}
-      >
-        <Avatar person={p} />
+      <div className="ws-person">
+        {profile || section === 'My Profile' ? (
+          <Avatar person={p} />
+        ) : (
+          <button
+            type="button"
+            className="ws-face"
+            aria-label={'View profile of ' + p.name}
+            onClick={() => visit(id)}
+          >
+            <Avatar person={p} />
+          </button>
+        )}
         <span>
           <strong>{p.name}</strong>
           <small>
-            {p.seen && (
-              <>
-                {online && <i className="online" />}
-                {online ? 'Online' : 'Seen ' + elapsed(now - p.seen) + ' ago'}{' '}
-              </>
+            {!!p.seen && (
+              <span className={online ? 'ws-online' : undefined}>
+                {online ? 'Online' : 'Offline'}
+              </span>
             )}
             {p.country && (
               <>
@@ -495,7 +626,7 @@ export default function WorldSpace({ account, section, room, description, cache,
             )}
           </small>
         </span>
-      </button>
+      </div>
     );
   }
   const mine = section === 'My Posts';
@@ -571,7 +702,7 @@ export default function WorldSpace({ account, section, room, description, cache,
           if (k === 'bio' || !who[k]) return null;
           const Icon = detailIcons[k];
           return (
-            <div key={k}>
+            <div key={k} data-field={k}>
               <dt>
                 <Icon />
                 {profileFields[k]}
@@ -589,6 +720,16 @@ export default function WorldSpace({ account, section, room, description, cache,
           );
         })}
       </dl>
+      <div className="ws-links">
+        {[who.social, who.social2].map((link, i) => {
+          if (!link || !URL.canParse(link)) return null;
+          const url = new URL(link);
+          if (url.protocol !== 'https:' || url.username || url.password) return null;
+          return <a key={i} href={url.href} target="_blank" rel="noopener noreferrer nofollow ugc">
+            {url.hostname.replace(/^www\./, '')} ↗
+          </a>;
+        })}
+      </div>
       {partner && (
         <div className="ws-actions">
           <button onClick={() => invite(partner)}>Start watching together</button>
@@ -597,7 +738,8 @@ export default function WorldSpace({ account, section, room, description, cache,
             onClick={() =>
               ask({
                 label: 'Remove connection',
-                prompt: 'Delete this chat for both of you? You can reconnect through a new request.',
+                prompt:
+                  'Delete this chat for both of you? You can reconnect through a new request.',
                 run: () => act('remove', partner.id),
               })
             }
@@ -622,9 +764,61 @@ export default function WorldSpace({ account, section, room, description, cache,
           {editing === 'new' ? 'Create post' : editing === 'profile' ? 'Edit profile' : 'Edit post'}
         </h2>
       )}
+      {posterView && (
+        <dialog className="ws-viewer" aria-label={posterView.title}
+          ref={(el) => { if (el && !el.open) el.showModal(); }}
+          onCancel={() => viewPoster(undefined)}
+          onKeyDown={(e) => e.stopPropagation()}
+          onClick={(e) => { if (e.target === e.currentTarget) viewPoster(undefined); }}>
+          <figure>
+            <img src={posterView.src} alt={posterView.title} referrerPolicy="no-referrer" />
+            <figcaption>{posterView.title}</figcaption>
+          </figure>
+        </dialog>
+      )}
+      {clearing && (
+        <dialog
+          className="ws-confirm ws-clear"
+          ref={(el) => {
+            if (el && !el.open) el.showModal();
+          }}
+          aria-label="Clear requests"
+          onCancel={() => clearDialog(false)}
+          onKeyDown={(e) => e.stopPropagation()}
+        >
+          <h3>Clear requests?</h3>
+          <p>
+            Hide these requests from your list only. Pending requests stay active. Connections and
+            chats are safe.
+          </p>
+          <div className="ws-actions">
+            {['incoming', 'outgoing', 'both'].map((option) => (
+              <button
+                key={option}
+                aria-pressed={scope === option}
+                onClick={() => chooseScope(option)}
+              >
+                {option}
+              </button>
+            ))}
+          </div>
+          <div className="ws-actions">
+            <button onClick={() => clearDialog(false)}>Cancel</button>
+            <button
+              className="ws-delete"
+              onClick={() => {
+                clearDialog(false);
+                void act('clearRequests', '', { scope });
+              }}
+            >
+              Clear requests
+            </button>
+          </div>
+        </dialog>
+      )}
       {confirmation && (
         <dialog
-          className="ws-confirm"
+          className="ws-confirm" data-danger={confirmation.label !== 'Share invite'}
           ref={(el) => {
             if (el && !el.open) el.showModal();
           }}
@@ -659,7 +853,24 @@ export default function WorldSpace({ account, section, room, description, cache,
           />
         </div>
       )}
-      <div className="ws" role="region" aria-label={section} aria-busy={busy}>
+      <div className="ws" role="region" aria-label={section} aria-busy={busy || waiting}
+        onTouchStart={(e) => {
+          if (!profile || section === 'Connections') return;
+          e.stopPropagation();
+          const point = e.touches[0];
+          swipe.current = e.touches.length === 1 && e.currentTarget.clientWidth <= 740
+            ? { x: point.clientX, y: point.clientY } : null;
+        }}
+        onTouchCancel={() => { swipe.current = null; }}
+        onTouchEnd={(e) => {
+          if (!profile || section === 'Connections') return;
+          const start = swipe.current;
+          swipe.current = null;
+          const point = e.changedTouches[0];
+          if (start && point && point.clientX - start.x >= Math.max(55, Math.abs(point.clientY - start.y) * 1.6))
+            visit('');
+        }}
+      >
         {(error || offline) && (
           <button
             role="alert"
@@ -671,9 +882,11 @@ export default function WorldSpace({ account, section, room, description, cache,
             {error || offline} · Refresh
           </button>
         )}
-        {!data && !error && !offline && <p role="status">Loading…</p>}
         {editing ? (
-          <form className={editing === 'profile' ? 'ws-form ws-editor' : 'ws-form'} onSubmit={submit}>
+          <form
+            className={editing === 'profile' ? 'ws-form ws-editor' : 'ws-form'}
+            onSubmit={submit}
+          >
             {editing === 'profile' ? (
               <>
                 <Photo viewer={self} initial={self?.photo} />
@@ -701,12 +914,30 @@ export default function WorldSpace({ account, section, room, description, cache,
                 {keys.map((k) => (
                   <label key={k} data-field={k}>
                     {profileFields[k]}
-                    <input placeholder={examples[k]} name={k} maxLength={160} defaultValue={self?.[k]} />
+                    <input
+                      placeholder={examples[k]}
+                      name={k}
+                      maxLength={160}
+                      defaultValue={self?.[k]}
+                    />
+                  </label>
+                ))}
+                {(['social', 'social2'] as const).map((key, i) => (
+                  <label key={key}>
+                    Public social link {i + 1} · optional
+                    <input type="url" name={key} maxLength={300} pattern="https://.+"
+                      title="Use a full https:// link" defaultValue={self?.[key]}
+                      placeholder={i ? 'https://discord.gg/…' : 'https://instagram.com/…'} />
                   </label>
                 ))}
                 <label className="ws-privacy">
                   Show online and last seen
-                  <input type="checkbox" role="switch" name="visible" defaultChecked={self?.visible} />
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    name="visible"
+                    defaultChecked={self?.visible}
+                  />
                 </label>
               </>
             ) : (
@@ -763,15 +994,22 @@ export default function WorldSpace({ account, section, room, description, cache,
                   />
                 </label>
                 <label>
-                  Invitation · 500 characters
+                  Invitation · 200 characters
                   <textarea
+                    onInput={e => {
+                      const note = e.currentTarget.nextElementSibling as HTMLElement;
+                      note.hidden = e.currentTarget.value.length < 200;
+                    }}
                     required
                     name="invitation"
                     placeholder="Anyone up for a movie tonight? First-time viewers welcome."
-                    maxLength={500}
+                    maxLength={200}
                     rows={4}
                     defaultValue={post?.invitation}
                   />
+                  <small role="status" hidden={(post?.invitation.length ?? 0) < 200}>
+                    You’ve reached the 200-character limit.
+                  </small>
                 </label>
                 <small>Invitations expire 24 hours after posting.</small>
               </>
@@ -781,12 +1019,14 @@ export default function WorldSpace({ account, section, room, description, cache,
                 Cancel
               </button>
               <button className="primary" disabled={busy || finding}>
-                {editing === 'new' ? 'Publish' : 'Save changes'}
+                {busy || finding ? (
+                  <Skeleton message={finding ? 'Finding poster…' : 'Saving…'} />
+                ) : editing === 'new' ? 'Publish' : 'Save changes'}
               </button>
             </div>
           </form>
         ) : (profile && section !== 'Connections') || section === 'My Profile' ? (
-          profileView
+          showSkeleton ? <Skeleton shape="profile" message="Loading profile…" /> : profileView
         ) : (
           <>
             {mine && (
@@ -801,11 +1041,17 @@ export default function WorldSpace({ account, section, room, description, cache,
                 Create post
               </button>
             )}
-            {posts?.length === 0 && empty}
-            {posts?.map((p) => (
+            {showSkeleton && (mine || section === 'Discovery') && (
+              <Skeleton shape={mine ? 'mine' : 'post'} message="Loading posts…" />
+            )}
+            {!showSkeleton && posts?.length === 0 && empty}
+            {!showSkeleton && posts?.map((p) => (
               <article key={p.id} className={mine ? 'ws-card' : 'ws-card ws-discovery'}>
                 {p.poster ? (
-                  <img referrerPolicy="no-referrer" className="ws-poster" src={p.poster} alt={p.title} />
+                  <button className="ws-poster" aria-label={'View poster for ' + p.title}
+                    onClick={() => viewPoster({ src: p.poster!, title: p.title })}>
+                    <img referrerPolicy="no-referrer" className="ws-poster" src={p.poster} alt={p.title} />
+                  </button>
                 ) : (
                   <div className="ws-poster" aria-hidden="true">
                     <Film />
@@ -824,7 +1070,7 @@ export default function WorldSpace({ account, section, room, description, cache,
                   )}
                 </div>
                 <div className="ws-copy">
-                  <p>{p.invitation}</p>
+                  <Invitation text={p.invitation} />
                   <div className="ws-tags">
                     {mine ? (
                       <strong>{p.title}</strong>
@@ -865,6 +1111,7 @@ export default function WorldSpace({ account, section, room, description, cache,
                       )}
                       <button onClick={() => edit(p)}>Edit</button>
                       <button
+                        className="ws-delete"
                         onClick={() =>
                           ask({
                             label: 'Delete post',
@@ -879,7 +1126,9 @@ export default function WorldSpace({ account, section, room, description, cache,
                   ) : (
                     <button
                       className="primary"
-                      disabled={busy || !!p.pending || !!p.connected}
+                      aria-disabled={busy || undefined}
+                      disabled={interested === p.id || !!p.pending || !!p.connected}
+                      data-requested={!!p.pending || interested === p.id}
                       onClick={() => act('interest', p.id)}
                     >
                       {p.connected ? (
@@ -887,6 +1136,8 @@ export default function WorldSpace({ account, section, room, description, cache,
                           <UserCheck />
                           Connected
                         </>
+                      ) : interested === p.id ? (
+                        <Skeleton message="Sending request…" />
                       ) : p.pending ? (
                         'Requested'
                       ) : (
@@ -898,30 +1149,36 @@ export default function WorldSpace({ account, section, room, description, cache,
               </article>
             ))}
 
-            {requests && (
-              <div className="ws-actions">
+            {section === 'Requests' && (
+              <div className="ws-actions ws-filters">
                 <button
                   aria-pressed={!sent}
-                  onClick={() => {
-                    page(0);
-                    outgoing(false);
-                  }}
+                  onClick={() => switchRequests(false)}
                 >
                   Incoming
                 </button>
                 <button
                   aria-pressed={sent}
-                  onClick={() => {
-                    page(0);
-                    outgoing(true);
-                  }}
+                  onClick={() => switchRequests(true)}
                 >
                   Outgoing
                 </button>
+                <button
+                  disabled={busy}
+                  onClick={() => {
+                    chooseScope(sent ? 'outgoing' : 'incoming');
+                    clearDialog(true);
+                  }}
+                >
+                  {pendingAction?.action === 'clearRequests' ? <Skeleton message="Clearing requests…" /> : 'Clear all'}
+                </button>
               </div>
             )}
-            {!requests?.length && requests && empty}
-            {requests?.map((r) => {
+            {showSkeleton && section === 'Requests' && (
+              <Skeleton shape="request" message={sent ? 'Loading outgoing requests…' : 'Loading incoming requests…'} />
+            )}
+            {!showSkeleton && !requests?.length && requests && empty}
+            {!showSkeleton && requests?.map((r) => {
               const status = r.status === 'Pending' && r.expires_at <= now ? 'Expired' : r.status;
               return (
                 <article className="ws-row ws-request" key={r.id}>
@@ -931,7 +1188,9 @@ export default function WorldSpace({ account, section, room, description, cache,
                     {r.title}
                   </strong>
                   <div className="ws-actions">
-                    {status !== 'Pending' ? (
+                    {pendingAction?.id === r.id ? (
+                      <Skeleton message="Updating request…" />
+                    ) : status !== 'Pending' ? (
                       <span className="ws-state" data-approved={status === 'Accepted'}>
                         {status === 'Accepted' ? 'Approved' : status}
                       </span>
@@ -952,7 +1211,8 @@ export default function WorldSpace({ account, section, room, description, cache,
                 </article>
               );
             })}
-            {section === 'Connections' && data && (
+            {section === 'Connections' && showSkeleton && <Skeleton shape="connection" message="Loading connections…" />}
+            {section === 'Connections' && data && !showSkeleton && (
               <>
                 {!inbox?.connections?.length && !listPage && !chat && empty}
                 {!!(inbox?.connections?.length || listPage || chat) && (
@@ -1024,19 +1284,25 @@ export default function WorldSpace({ account, section, room, description, cache,
                             </button>
                             <button
                               className="ws-chat-link"
-                              aria-label={'Open chat with ' + partner.name + (unread ? ', unread' : '')}
+                              aria-label={
+                                'Open chat with ' + partner.name + (unread ? ', unread' : '')
+                              }
                               onClick={() => selectChat(c.id)}
                             >
                               <strong>{partner.name}</strong>
                               {date && <time dateTime={date.toISOString()}>{time}</time>}
                               <span>
-                                {c.preview
-                                  ? (c.author === account ? 'You · ' : '') + c.preview
-                                  : partner.seen
-                                    ? now - partner.seen < 90000
-                                      ? 'Online'
-                                      : 'Seen ' + elapsed(now - partner.seen) + ' ago'
-                                    : 'Start a conversation'}
+                                {c.preview ? (
+                                  (c.author === account ? 'You · ' : '') + c.preview
+                                ) : partner.seen ? (
+                                  now - partner.seen < 90000 ? (
+                                    <span className="ws-online">Online</span>
+                                  ) : (
+                                    'Offline'
+                                  )
+                                ) : (
+                                  'Start a conversation'
+                                )}
                               </span>
                               {unread && <i aria-hidden="true" />}
                             </button>
@@ -1047,7 +1313,9 @@ export default function WorldSpace({ account, section, room, description, cache,
                         {listPage > 0 && (
                           <button onClick={() => setListPage(listPage - 12)}>Previous</button>
                         )}
-                        {inbox?.more && <button onClick={() => setListPage(listPage + 12)}>Next</button>}
+                        {inbox?.more && (
+                          <button onClick={() => setListPage(listPage + 12)}>Next</button>
+                        )}
                       </div>
                     </div>
                     {profile ? (
@@ -1057,16 +1325,19 @@ export default function WorldSpace({ account, section, room, description, cache,
                         <div className="ws-thread" key={chat}>
                           <div className="ws-actions">
                             {current && person(current.partner)}
-                            {current && (
-                              <strong className="ws-film">
-                                <Clapperboard />
-                                <span>{current.title}</span>
-                              </strong>
-                            )}
+                            <button
+                              type="button"
+                              className="ws-back"
+                              aria-label="Back to connections"
+                              onClick={() => selectChat('')}
+                            >
+                              <ChevronLeft />
+                            </button>
                           </div>
                           <div className="ws-log" role="log">
-                            {data?.messages
-                              ?.filter((m) => m.connection === chat && m.expires_at > now)
+                            {waiting && <Skeleton shape="chat" message="Loading conversation…" />}
+                            {[...(waiting ? [] : data?.messages ?? []), ...outbox]
+                              .filter((m) => m.connection === chat && m.expires_at > now)
                               .map((m) => (
                                 <div key={m.id} className={m.sender === account ? 'own' : ''}>
                                   {m.room ? (
@@ -1098,7 +1369,7 @@ export default function WorldSpace({ account, section, room, description, cache,
                               e.preventDefault();
                               if (!draft.trim()) return;
                               showEmoji(false);
-                              void act('send', chat, { body: draft });
+                              void sendMessage();
                             }}
                             onKeyDown={(e) => {
                               if (emoji && e.key === 'Escape') {
@@ -1141,7 +1412,9 @@ export default function WorldSpace({ account, section, room, description, cache,
                                       if (!el) return;
                                       const at = el.selectionStart ?? draft.length;
                                       const value =
-                                        draft.slice(0, at) + icon + draft.slice(el.selectionEnd ?? at);
+                                        draft.slice(0, at) +
+                                        icon +
+                                        draft.slice(el.selectionEnd ?? at);
                                       if (value.length > 1500) return;
                                       write(value);
                                       showEmoji(false);
@@ -1188,7 +1461,7 @@ export default function WorldSpace({ account, section, room, description, cache,
                 )}
               </>
             )}
-            {(section !== 'Connections' || chat) && (offset > 0 || data?.more) && (
+            {!waiting && (section !== 'Connections' || chat) && (offset > 0 || data?.more) && (
               <div className="ws-actions">
                 {offset > 0 && (
                   <button onClick={() => page(Math.max(0, offset - (chat ? 100 : 12)))}>

@@ -17,10 +17,6 @@
   width: 24px;
   height: 24px;
 }
-.world-button:hover {
-  color: var(--muted);
-  background: transparent;
-}
 .world-button[aria-pressed='true'] {
   color: #fa1235;
   background: transparent;

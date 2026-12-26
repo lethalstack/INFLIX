@@ -1,6 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
+import { LegalPage, legalPath } from './LegalPage';
 
 import './styles.css';
 import './landing.css';
@@ -12,7 +13,7 @@ initInstallController();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <App />
+    {legalPath ? <LegalPage page={legalPath} /> : <App />}
     <Analytics />
   </React.StrictMode>,
 );
