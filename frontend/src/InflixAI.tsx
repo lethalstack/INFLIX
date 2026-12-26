@@ -1,4 +1,4 @@
-import { Skeleton } from './Skeleton';
+import { IzoThinking } from './Loading';
 import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type TransitionEvent } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -1567,7 +1567,7 @@ const switchAiMode = () => {
                       allowLinks={false}
                     />
                   ) : (
-                    <Skeleton shape="reply" message="IZO is thinking…" />
+                    <IzoThinking />
                   )}
                 </div>
               )}

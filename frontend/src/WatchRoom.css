@@ -586,6 +586,7 @@
   border-radius: var(--r-card);
 }
 .player-screen {
+  container: playback / inline-size;
   position: relative;
   flex: 1;
   min-height: 0;
@@ -866,7 +867,7 @@
 .playback-rate:has(.rate-picker:focus-visible) span { text-decoration: underline; text-underline-offset: 4px; }
 .playback-rate:has(:disabled) { opacity: .6; }
 .playback-rate:has(:disabled) select { cursor: default; }
-@media (max-width: 360px) {
+@container playback (max-width: 360px) {
   .playback-rate { padding: 0 3px; gap: 3px; }
   .player-shell .control-row > .icon-button { width: 31px; }
 }
@@ -1221,14 +1222,23 @@
 .player-shell.is-fullscreen .player-controls {
   padding: 36px var(--fs-right) var(--fs-bottom) var(--fs-left);
 }
-.player-screen.video-turned { container-type: size; }
-.player-screen.video-turned > :is(video, .youtube-host) {
+.player-frame { display: contents; }
+.player-shell.is-fullscreen { container-type: size; }
+.is-fullscreen .player-frame {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+}
+.is-fullscreen .video-turned {
   inset: 50% auto auto 50%;
-  width: 100cqh !important;
-  height: 100cqw !important;
-  max-width: none !important;
-  max-height: none !important;
+  width: 100cqh;
+  height: 100cqw;
   transform: translate(-50%, -50%) rotate(90deg);
+  --fs-top: max(10px, env(safe-area-inset-right));
+  --fs-right: max(12px, env(safe-area-inset-bottom));
+  --fs-bottom: max(10px, env(safe-area-inset-left));
+  --fs-left: max(12px, env(safe-area-inset-top));
 }
 
 .fs-overlay {
@@ -2543,6 +2553,8 @@
     max-height: 100%;
     border-radius: 14px;
   }
+}
+@container playback (max-width: 640px) {
   .player-controls {
     min-height: 52px;
     padding: 28px 10px 8px;
@@ -2575,6 +2587,8 @@
     background-position: right 9px center;
     font-size: 11px;
   }
+}
+@media (max-width: 640px) {
   .player-empty > p {
   display: block;
   max-width: 420px;
@@ -2935,6 +2949,8 @@
 
   /* Panel: a handle instead of the tab strip. The dock switches panels; the
      handle closes this one with a tap or a drag down. */
+}
+@container playback (max-width: 640px) {
   /* Player controls: two tidy rows, so nothing is cut off. The timeline runs the
      full width on top; the buttons sit below, playback on the left and speed,
      display and fullscreen on the right. */
@@ -2967,6 +2983,8 @@
     margin-left: auto;
   }
 
+}
+@media (max-width: 640px) {
   /* Dock: a slim, icons-only capsule with even breathing room. The selected icon
      is red; the three device controls sit together in one quiet gray pill. */
   .room-dock {

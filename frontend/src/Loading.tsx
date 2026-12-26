@@ -1,18 +1,28 @@
-import { memo, useEffect, useState } from 'react';
+import { memo, useEffect, useState, type CSSProperties } from 'react';
+import { Sparkles, ScanSearch, Clapperboard, BrainCircuit, Orbit, AudioLines, Telescope, MessagesSquare } from 'lucide-react';
 import { sequences } from './loadingIcons';
 
-const Reel = memo(function Reel() {
+const izoIcons = [Sparkles, ScanSearch, Clapperboard, BrainCircuit, Orbit, AudioLines, Telescope, MessagesSquare];
+
+const Reel = memo(function Reel({ icons }: { icons?: typeof izoIcons }) {
   const [first] = useState(() => Math.floor(Math.random() * sequences.length));
+  const frames = icons ?? sequences.flatMap((_, i) => sequences[(first + i) % sequences.length]);
   return (
     <span className="load-window" aria-hidden="true">
-      <span className="load-strip">
-        {sequences.map((_, i) =>
-          sequences[(first + i) % sequences.length].map((Icon) => <Icon key={Icon.displayName} />),
-        )}
+      <span className="load-strip" style={{ '--frame-count': frames.length } as CSSProperties}>
+        {frames.map(Icon => <Icon key={Icon.displayName} />)}
       </span>
     </span>
   );
 });
+
+export function IzoThinking() {
+  return (
+    <span className="inflix-load load-izo" role="status" aria-label="IZO is thinking">
+      <Reel icons={izoIcons} />
+    </span>
+  );
+}
 
 export function ButtonLoading({ message }: { message: string }) {
   return (

@@ -24,7 +24,7 @@
 }
 .inflix-load .load-strip {
   display: block;
-  animation: load-frames calc(24 * var(--beat)) steps(24, end) infinite;
+  animation: load-frames calc(var(--frame-count, 24) * var(--beat)) steps(var(--frame-count, 24), end) infinite;
 }
 .inflix-load .load-window .load-strip > svg {
   display: block;
@@ -99,6 +99,14 @@ span.inflix-load.load-compact { pointer-events: none; }
   background: transparent;
   vertical-align: middle;
 }
+.inflix-load.load-izo {
+  width: fit-content;
+  height: 1lh;
+  min-height: var(--size);
+  font: inherit;
+  background: transparent;
+}
+.inflix-load.load-izo .load-window .load-strip > svg,
 .inflix-load.load-button .load-window .load-strip > svg {
   color: #fff;
   flex: none;

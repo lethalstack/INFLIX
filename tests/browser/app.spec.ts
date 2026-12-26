@@ -2190,3 +2190,37 @@ for (const width of [390, 1440]) {
     await expect(video).toHaveJSProperty('paused',true);
   });
 }
+
+test('IZO thinking indicator follows pending replies in private and room chat', async ({ page }) => {
+  await createRoom(page);
+  let release: () => void;
+  await page.route('**/api/ai/respond', async route => {
+    await new Promise<void>(resolve => { release = resolve; });
+    await route.abort();
+  });
+  await page.getByLabel('Open IZO').click();
+  for (const width of [1440, 360]) {
+    if (width === 360) {
+      await page.setViewportSize({ width, height: 740 });
+      await page.getByLabel('Switch to Room AI').click();
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+    }
+    await page.getByLabel('Ask IZO', { exact: true }).fill('What should we watch?');
+    const pending = page.waitForRequest('**/api/ai/respond');
+    await page.locator('.inflix-ai-composer [aria-label="Send message"]').click();
+    await pending;
+    const indicator = page.getByRole('status', { name: 'IZO is thinking' });
+    await expect(indicator).toBeInViewport({ ratio: 1 });
+    const strip = indicator.locator('.load-strip');
+    await expect(strip).toHaveCSS('animation-name', width === 360 ? 'none' : 'load-frames');
+    await expect(strip.locator('svg')).toHaveCount(8);
+    await expect(strip.locator('svg').first()).toHaveCSS('color', 'rgb(255, 255, 255)');
+    await expect(indicator).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(indicator).toHaveText('');
+    await expect(indicator).toHaveCSS('width', '20px');
+    await indicator.screenshot({ path: test.info().outputPath(width + '-indicator.png') });
+    await page.getByLabel('Stop generation').click();
+    release!();
+    await expect(indicator).toHaveCount(0);
+  }
+});

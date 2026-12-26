@@ -698,7 +698,15 @@ test.describe('fullscreen phone controls', () => {
       const normal = await turn.evaluate(el => getComputedStyle(el).backgroundColor);
       await turn.tap();
       await expect(turn).toHaveCSS('background-color', normal);
-      await expect(page.locator('.video-turned > video')).toHaveCSS('width', height + 'px');
+      const frame = page.locator('.video-turned');
+      await expect(frame.locator('video')).toHaveCSS('width', height + 'px');
+      for (const part of ['.fs-composer', '.fs-emoji', '.control-row', '.seek-bar']) {
+        const element = frame.locator(part);
+        await expect(element).toBeInViewport({ ratio: 0.99 });
+        const bounds = (await element.boundingBox())!;
+        expect(bounds.height).toBeGreaterThan(bounds.width);
+      }
+      await page.screenshot({ path: test.info().outputPath(width + '-turned.png') });
       await turn.tap();
       const input = page.getByLabel('Chat while watching');
       await input.fill('Ready for the movie?');

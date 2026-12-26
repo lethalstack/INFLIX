@@ -1368,6 +1368,7 @@ export default function Player({
       ref={containerRef}
       inert={worldOpen}
     >
+      <div className={`player-frame ${isFullscreen && turned ? 'video-turned' : ''}`}>
       {/* YouTube's frame swallows mouse moves, so this edge brings the controls back. */}
       {controlsHidden && <div className="controls-wake" onPointerEnter={wake} />}
       <ReactionLayer fullscreen={isFullscreen} />
@@ -1408,7 +1409,7 @@ export default function Player({
         />
       )}
       <div
-        className={`player-screen ${isFullscreen && turned ? 'video-turned' : ''} ${audio ? 'audio-screen' : ''}`}
+        className={`player-screen ${audio ? 'audio-screen' : ''}`}
         onPointerMove={wake}
         onPointerDown={wake}
         onKeyDown={wake}
@@ -1776,6 +1777,7 @@ export default function Player({
           roomCode={room.code}
           identity={identity}
         />
+      </div>
       </div>
     </div>
   );

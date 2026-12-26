@@ -49,8 +49,10 @@ export default function FullscreenChat({
       const top = viewport?.offsetTop ?? 0;
       const bottom = top + (viewport?.height ?? window.innerHeight);
       const inset = Math.max(0, bounds.bottom - bottom);
-      node.style.top = Math.max(0, top - bounds.top) + 'px';
-      node.style.bottom = inset + 'px';
+      // A clockwise turn maps the physical keyboard edge to the frame's right.
+      const turned = shell.classList.contains('video-turned');
+      const above = Math.max(0, top - bounds.top);
+      node.style.inset = turned ? `0 ${inset}px 0 ${above}px` : `${above}px 0 ${inset}px`;
       node.classList.toggle('fs-typing', bounds.height - (viewport?.height ?? innerHeight) > 80);
     }
     function schedule() {
@@ -60,12 +62,15 @@ export default function FullscreenChat({
     measure();
     const resize = new ResizeObserver(schedule);
     resize.observe(shell);
+    const rotation = new MutationObserver(schedule);
+    rotation.observe(shell, { attributes: true, attributeFilter: ['class'] });
     viewport?.addEventListener('resize', schedule);
     viewport?.addEventListener('scroll', schedule);
     window.addEventListener('resize', schedule);
     return () => {
       cancelAnimationFrame(frame);
       resize.disconnect();
+      rotation.disconnect();
       viewport?.removeEventListener('resize', schedule);
       viewport?.removeEventListener('scroll', schedule);
       window.removeEventListener('resize', schedule);
