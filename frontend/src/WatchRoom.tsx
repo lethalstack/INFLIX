@@ -1,4 +1,3 @@
-import { swipeFeedback } from './swipeFeedback';
 import { ButtonLoading } from './Loading';
 import { Skeleton } from './Skeleton';
 import RoomAppearance from './RoomAppearance';
@@ -753,7 +752,6 @@ useEffect(() => {
       clearTimeout(slideTimer.current);
       slideTimer.current = setTimeout(() => setSlide(''), 400);
       setPanel(PANEL_ORDER[target]);
-      swipeFeedback();
       return;
     }
     const body = panelBody();

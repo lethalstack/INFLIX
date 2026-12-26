@@ -1,10 +1,11 @@
+import recovery from '../../backend/src/roomRecovery.json';
 import { getIdentity, rememberIdentity } from './lib';
 import type { Identity } from './types';
 
 // Android may relaunch the installed site at / in a fresh browsing context.
 // Regular mobile tabs only write a checkpoint when sent to the background.
 const key = 'inflix-mobile-resume';
-const lifetime = 120_000;
+const lifetime = recovery.graceMs;
 const mobile =
   matchMedia('(pointer: coarse)').matches ||
   matchMedia('(display-mode: standalone)').matches ||
@@ -68,7 +69,7 @@ export function restoreMobileRoom() {
     rememberIdentity(identity);
     if (getIdentity().id !== identity.id) return;
     history.replaceState({}, '', '/room/' + code);
-    forgetResume(identity.id);
+    // Keep the checkpoint until the server confirms the join, even across another restart.
   } catch {
     // Follow the original route if storage or history is unavailable.
   }

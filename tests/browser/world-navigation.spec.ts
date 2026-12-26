@@ -129,13 +129,6 @@ test('World layouts and mobile swipe keep all five destinations usable', async (
   page,
   browserName,
 }) => {
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator, 'vibrate', { value: (duration: number) => {
-      performance.mark('pulse-' + duration);
-      return true;
-    } });
-  });
-  const pulses = () => page.evaluate(() => performance.getEntriesByName('pulse-10').length);
   const touch = browserName === 'chromium' ? await page.context().newCDPSession(page) : null;
   await page.route('**/api/auth/me', (route) => route.fulfill({ json: { ok: true, user } }));
   const now = Date.now();
@@ -230,10 +223,8 @@ test('World layouts and mobile swipe keep all five destinations usable', async (
             });
           await expect(panel.locator('.world-pages > .world-preview[inert]')).toHaveCount(1);
           const incoming = await panel.locator('.world-preview[inert]').elementHandle();
-          const before = await pulses();
           await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
           await expect.poll(() => incoming?.evaluate(el => el.isConnected && !el.inert)).toBe(true);
-          expect(await pulses()).toBe(before + 1);
         } else {
           await panel.dispatchEvent('touchstart', {
             touches: [{ identifier: 0, clientX: 230, clientY: 300 }],
@@ -584,31 +575,4 @@ test('Connections keeps the composer above a panned mobile keyboard', async ({pa
     visualViewport!.dispatchEvent(new Event('resize'));
   });
   await expect(page.locator('.room-dock')).toBeVisible();
-});
-
-test('room swipe pulses once per change and stays quiet at the edge', async ({ page, browserName }) => {
-  test.skip(browserName !== 'chromium');
-  await page.setViewportSize({ width: 390, height: 844 });
-  await enterRoom(page);
-  await page.evaluate(() => Object.defineProperty(navigator, 'vibrate', { value: (ms: number) => {
-    performance.mark('pulse-' + ms);
-    return true;
-  } }) && true);
-  const touch = await page.context().newCDPSession(page);
-  await page.locator('.room-dock [title="Chat"]').click();
-  const card = page.locator('.drawer-card');
-  await expect(card).toBeVisible();
-  await card.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
-  for (const [direction, count] of [[1, 0], [-1, 1], [1, 2]]) {
-    const box = (await card.boundingBox())!;
-    const y = box.y + box.height / 2;
-    for (const dx of [0, 30, 70, 120]) {
-      await touch.send('Input.dispatchTouchEvent', {
-        type: dx ? 'touchMove' : 'touchStart',
-        touchPoints: [{ x: 195 + direction * dx, y }],
-      });
-    }
-    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await expect.poll(() => page.evaluate(() => performance.getEntriesByName('pulse-10').length)).toBe(count);
-  }
 });

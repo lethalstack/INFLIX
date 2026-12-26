@@ -1,4 +1,3 @@
-import { swipeFeedback } from '../swipeFeedback';
 import type { WorldCache } from './WorldCache';
 import { useRoomBack } from '../useRoomBack';
 import { flushSync } from 'react-dom';
@@ -112,10 +111,7 @@ export default function WorldPanel({
       settling.current = null;
       track.style.removeProperty('--drag');
       preview(null);
-      if (next) {
-        select(next);
-        swipeFeedback();
-      }
+      if (next) select(next);
     };
     if (!dx || matchMedia('(prefers-reduced-motion: reduce)').matches) return commit();
     const slides = Array.from(track.children).map((child) => {

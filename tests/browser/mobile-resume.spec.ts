@@ -22,6 +22,7 @@ test('mobile relaunch restores the same host and leaving cancels recovery', asyn
   expect(await page.evaluate(() => !!localStorage.getItem('inflix-mobile-resume'))).toBe(true);
   await page.close();
   const fresh = await context.newPage();
+  await fresh.clock.setFixedTime(new Date(Date.now() + 9 * 60_000));
   await fresh.goto('/');
   await expect(fresh).toHaveURL(url);
   await expect(fresh.getByRole('button', { name: 'Dive IN' })).toBeVisible();
@@ -84,7 +85,7 @@ test('installed app has a recovery checkpoint before suspension and rejects expi
     (k) => JSON.parse(localStorage.getItem(k)!).until - Date.now(),
     key,
   );
-  expect(remaining).toBeGreaterThan(110000);
+  expect(remaining).toBeGreaterThan(590000);
   await page.close();
   const fresh = await context.newPage();
   await fresh.goto('/');

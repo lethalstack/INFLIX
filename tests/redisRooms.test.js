@@ -265,13 +265,30 @@ test('Redis rooms stay open while anyone is in them, and while something is play
     return socket;
   };
   try {
-    const host = await client(),
-      guest = await client();
-    const { room } = await emit(host, 'room:create', { identity: identity('Asha'), name: 'One' });
+    const original = await client(), guest = await client();
+    const owner = identity('Asha');
+    const { room } = await emit(original, 'room:create', { identity: owner, name: 'One' });
+    original.disconnect();
+    // Simulate nine minutes in Recent Apps with no playback or other participants.
+    const key = 'inflix:room:' + room.code;
+    let saved;
+    for (let attempt = 0; attempt < 100; attempt++) {
+      saved = JSON.parse(await service.redis.get(key));
+      if (saved.people[owner.id].offlineSince) break;
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    assert.ok(saved.people[owner.id].offlineSince);
+    saved.people[owner.id].offlineSince -= 9 * 60_000;
+    await service.redis.set(key, JSON.stringify(saved), 'EX', 3600);
     assert.equal(
       (await emit(guest, 'room:join', { code: room.code, identity: identity('Bina') })).ok,
       true,
     );
+    const host = await client();
+    const resumed = await emit(host, 'room:join', { code: room.code, identity: owner });
+    assert.equal(resumed.ok, true, resumed.error);
+    assert.equal(resumed.room.hostId, owner.id);
+    assert.equal(resumed.room.participants.length, 2);
     let ended = false;
     host.on('room:ended', () => (ended = true));
     assert.equal((await emit(guest, 'room:leave')).ok, true);

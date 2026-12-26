@@ -485,6 +485,9 @@ export default function App() {
             if (!valid()) return;
 
             activeCode.current = restore;
+            if (isStandaloneApp() || document.visibilityState !== 'visible')
+              saveResume(restore, identityRef.current);
+            else forgetResume(identityRef.current.id);
             setRoom(data.room);
             setScreen(null);
             setDialog(null);

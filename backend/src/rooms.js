@@ -1,3 +1,4 @@
+import recovery from './roomRecovery.json' with { type: 'json' };
 import { prepareTheme, themeInfo, themeImage } from './roomTheme.js';
 import { roomReaction } from './reaction.js';
 import { queuePoster } from './queuePoster.js';
@@ -173,7 +174,7 @@ export const positionAt = (playback, now = Date.now()) =>
 export function attachRooms(
   io,
   {
-    graceMs = 120_000,
+    graceMs = recovery.graceMs,
     callGraceMs = 15_000,
     emptyMs = EMPTY_MS,
     aiSessions = null,
