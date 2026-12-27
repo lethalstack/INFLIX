@@ -1,3 +1,4 @@
+import RotateDevice from './RotateDevice';
 import { MediaLoading } from './Loading';
 import { useRoomBack } from './useRoomBack';
 import ReactionLayer from './ReactionBurst';
@@ -80,6 +81,7 @@ export default function Player({
   overlay,
   arrivals,
   onFullscreen,
+  onBuffer,
   onReveal,
   roomPanel = null,
   worldOpen,
@@ -100,6 +102,7 @@ export default function Player({
   // Current room sidebar/dock panel. Used only to coordinate mobile AI dismissal.
   roomPanel?: string | null;
   worldOpen: boolean;
+  onBuffer: (label: string) => void;
   onReveal: (id: string) => void;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -138,6 +141,8 @@ export default function Player({
   const offset = useRef(room.serverTime - Date.now());
   const clockSamples = useRef<{ rtt: number; offset: number }[]>([]);
   const lastSeek = useRef(0);
+  const catchUpPending = useRef(false);
+  const joiningMidstream = useRef(false);
   // Whether this device's player has caught up with the room since it loaded. Until then, where
   // it happens to be (the start, after a refresh) isn't anyone's choice and isn't shared.
   const aligned = useRef(false);
@@ -284,6 +289,26 @@ export default function Player({
   );
   const away = !!streamSrc && unreachable;
   const needsFile = !!local && !localSource && (!sharerId || streamSrc === null || away || !!error);
+  // Only the receiving browser knows its actual contiguous playback reserve.
+  useEffect(() => {
+    if (!sharerId || localSource || needsFile || covered || !media) return;
+    const report = () => {
+      const el = videoRef.current;
+      if (!el) return;
+      let ahead = 0;
+      for (let i = 0; i < el.buffered.length; i++) {
+        if (el.buffered.start(i) <= el.currentTime + 0.05 && el.currentTime < el.buffered.end(i))
+          ahead = Math.floor(el.buffered.end(i) - el.currentTime);
+      }
+      const preparing = loading || el.readyState < 2;
+      onBuffer(preparing ? (ahead ? `Buffering · ${ahead}s ready` : 'Buffering…') :
+        !playback.playing && ahead ? `${ahead}s buffered` : '');
+    };
+    report();
+    const timer = window.setInterval(report, 500);
+    return () => { window.clearInterval(timer); onBuffer(''); };
+  }, [onBuffer, sharerId, localSource, needsFile, covered, media?.id, loading, playback.playing]);
+
   const filePrompt = local && {
     title: away && sharer ? `Waiting for ${sharer.name}’s device…` : 'Video disconnected',
     text: sharerId ? (away ? 'Reconnecting. You can also choose the same file.' : 'Unable to stream this video on this device.') : 'Choose the same file again to continue.',
@@ -402,6 +427,10 @@ export default function Player({
     const streaming = streamingRef.current;
     const targetKey = `${target.position}:${target.updatedAt}`;
     const newStreamTarget = streaming && appliedStreamTarget.current !== targetKey;
+    if (streaming && !appliedStreamTarget.current) joiningMidstream.current = targetTime > 5;
+    if (video && !video.seeking && video.readyState >= 3 && Math.abs(drift) < 1)
+      joiningMidstream.current = false;
+    const streamTolerance = newStreamTarget ? 1 : (joiningMidstream.current ? 2 : 5) * target.rate;
     // A host seek must still work while buffering. Ordinary clock corrections must wait
     // until the destination is buffered, or they repeatedly discard the bytes arriving.
     const bufferedTarget =
@@ -411,6 +440,19 @@ export default function Player({
           video.buffered.start(i) <= targetTime &&
           video.buffered.end(i) >= Math.min(duration, targetTime + 4 * target.rate),
       );
+    // A phone can run out of forward buffer long before the room clock.
+    // Ask for that range once, then let it fill without chasing the clock.
+    if (newStreamTarget || (video && !video.seeking && video.readyState >= 3 && Math.abs(drift) < 3))
+      catchUpPending.current = false;
+    const catchUp = streaming && !newStreamTarget && target.playing && video &&
+      !video.seeking && video.currentTime > 0 && drift > 12 * target.rate &&
+      !bufferedTarget && !catchUpPending.current && Date.now() - lastSeek.current > 8000;
+    // Nudge playback as soon as a small reserve exists. Waiting for four
+    // seconds beyond the room clock made even modest drift trigger a seek.
+    const canNudge = streaming && video && !video.seeking && video.readyState >= 3 &&
+      Array.from({ length: video.buffered.length }, (_, i) => i).some(i =>
+        video.buffered.start(i) <= video.currentTime &&
+        video.buffered.end(i) >= video.currentTime + 2 * target.rate);
     const streamSettled =
       !streaming ||
       newStreamTarget ||
@@ -420,13 +462,15 @@ export default function Player({
       // An ended clip needs a seek even if it's shorter than the drift tolerance.
       (target.playing && target.position === 0 && targetTime < duration / 2 &&
         (engine.ended() || (streaming && engine.time() >= duration - 0.15))) ||
+      catchUp ||
       ((newStreamTarget || settled) &&
       Math.abs(drift) >
         (target.playing
-          ? (streaming ? (newStreamTarget ? 1 : 3) : nativePlayback ? 0.35 : 1.25)
+          ? (streaming ? streamTolerance : nativePlayback ? 0.35 : 1.25)
           : 0.1))
     ) {
       lastSeek.current = Date.now();
+      if (catchUp) catchUpPending.current = true;
       engine.seek(targetTime);
       drift = 0;
     }
@@ -440,9 +484,9 @@ export default function Player({
     // phones that limit preloading while paused.
     if (streaming && video && target.playing && video.paused && video.currentTime === 0 &&
         target.position === 0 && duration > 5 && startupDeadline.current !== -1) {
-      if (!startupDeadline.current) startupDeadline.current = performance.now() + 2400;
+      if (!startupDeadline.current) startupDeadline.current = performance.now() + 5000;
       const primed = video.buffered.length && video.buffered.start(0) <= 0.05 &&
-        video.buffered.end(0) >= Math.min(duration - 0.1, 3 * target.rate);
+        video.buffered.end(0) >= Math.min(duration - 0.1, 6 * target.rate);
       if (!primed && performance.now() < startupDeadline.current) {
         setLoading(true);
         return;
@@ -453,7 +497,7 @@ export default function Player({
     // at most 8%), ignoring gaps under 25 ms. Browsers keep the pitch, so it isn't noticeable.
     // Corrections move in 1% steps, so phones aren't retuning the speed several times a second.
     const correction =
-      engine.nudges && target.playing && (!streaming || streamSettled) && Math.abs(drift) > 0.025
+      engine.nudges && target.playing && (!streaming || streamSettled || canNudge) && Math.abs(drift) > 0.025
         ? Math.round(Math.max(-0.08, Math.min(0.08, drift / (nativePlayback ? 1.5 : 3))) * 100) / 100
         : 0;
     const rate = target.rate * (1 + correction);
@@ -739,6 +783,7 @@ export default function Player({
     lastSeek.current = 0;
     aligned.current = false;
     appliedStreamTarget.current = '';
+    catchUpPending.current = false;
     playAttempt.current = null;
     engineRef.current = null;
     const host = youtubeRef.current;
@@ -1167,7 +1212,7 @@ export default function Player({
     setAiButtonVisible(true);
 
     clearTimeout(wakeTimer.current);
-    wakeTimer.current = setTimeout(() => setControlsHidden(true), 10000);
+    wakeTimer.current = setTimeout(() => setControlsHidden(true), 5000);
 
     clearTimeout(aiWakeTimer.current);
     if (playback.playing) {
@@ -1421,11 +1466,7 @@ export default function Player({
           aria-pressed={turned}
           onClick={() => { wake(); setTurned(!turned); }}
         >
-          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-            strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <rect x="3" y="5" width="10" height="17" rx="2.5" />
-            <path d="M7 19h2M12 2a9 9 0 0 1 9 9m-3-2 3 3 2-3.5" />
-          </svg>
+          <RotateDevice />
         </button>
       )}
       {needsScreenshot && (

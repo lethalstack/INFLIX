@@ -2250,6 +2250,8 @@ test('a phone guest and desktop host alternate local files across a queue bounda
     await page.locator('.room-dock').getByRole('button', { name: 'Queue', exact: true }).click();
     await add(page, 'Add media', 'desktop.mp4');
     await expect(page.locator('.queue-item')).toHaveCount(2);
+    await expect.poll(() => page.locator('.queue-art img').evaluateAll(images =>
+      images.filter(img => (img as HTMLImageElement).naturalWidth > 0).length)).toBe(2);
     await page.getByRole('button', { name: 'Play for everyone', exact: true }).last().click();
     const playingRemote = (device: Page) => expect.poll(() =>
       video(device).evaluate((el: HTMLVideoElement) => el.src.includes('/p2p/') &&

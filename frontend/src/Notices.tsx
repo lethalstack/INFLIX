@@ -1,5 +1,5 @@
 import { alertsMuted } from './Alerts';
-import { DoorOpen, MessageCircle, MonitorUp, Phone, X } from 'lucide-react';
+import { DoorClosed, DoorOpen, MessageCircle, MonitorUp, Phone, X } from 'lucide-react';
 
 export type Notice = {
   id: string;
@@ -11,7 +11,7 @@ export type Notice = {
       decide: (allow: boolean) => void;
     }
   | {
-      kind: 'chat' | 'call' | 'join';
+      kind: 'chat' | 'call' | 'join' | 'leave';
       // Tapping the card: opens the chat, say.
       open?: () => void;
       action?: { label: string; run: () => void };
@@ -57,9 +57,9 @@ export default function NoticeStack({
   return (
     <div className="notice-stack" aria-live="polite">
       {notices.map((notice) =>
-        notice.kind === 'join' ? (
+        notice.kind === 'join' || notice.kind === 'leave' ? (
           <div key={notice.id} className="notice notice-join">
-            <DoorOpen size={15} aria-hidden="true" /><strong>{notice.title}</strong> {notice.text}
+            {notice.kind === 'leave' ? <DoorClosed size={15} aria-hidden="true" /> : <DoorOpen size={15} aria-hidden="true" />}<strong>{notice.title}</strong> {notice.text}
           </div>
         ) : notice.kind === 'screen' ? (
           <div className="notice notice-screen" key={notice.id}>

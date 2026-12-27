@@ -39,6 +39,8 @@ type Stream = {
   id: string;
   directRetryAt: number;
   lastByte: number;
+  relaySequence: number;
+  relayReceived: number;
   url: string;
   size: number;
   type: string;
@@ -228,7 +230,9 @@ const streams = new Map<string, Stream>(); // by media id
 export function recoverSlowStream(id: string) {
   const stream = streams.get(id);
   if (!stream?.link?.reads.size || stream.stopped) return;
-  stream.directRetryAt = Date.now() + 60000;
+  // Once direct transfer has starved playback, stay on the working relay
+  // for this movie. A stalled relay below re-enables direct negotiation.
+  stream.directRetryAt = Infinity;
   stream.link.close();
 }
 
@@ -357,27 +361,48 @@ function readRange(stream: Stream, start: number, end: number) {
         }
       }
       // Queue the earliest block first so the next frame needn't wait behind
-      // later blocks. The shared relay queue caps all ranges at 12 active pulls.
-      const pending: Promise<ArrayBuffer | undefined>[] = [];
+      // later blocks. All ranges share the server's negotiated request limit.
+      const pending = [];
       while (!signal.aborted && offset < to) {
         const length = Math.min(65536, to - offset);
-        pending.push(pullMedia({ kind: 'file', id: stream.id, start: offset, length }, signal)
-          .then(bytes => bytes.byteLength === length ? bytes : undefined)
-          .catch(() => undefined));
+        const input = { kind: 'file' as const, id: stream.id, start: offset, length };
+        const seq = ++stream.relaySequence;
+        const read = async () => {
+          const bytes = await pullMedia(input, signal);
+          if (bytes.byteLength !== length) throw Error('Incomplete relay range');
+          stream.relayReceived = Math.max(stream.relayReceived, seq);
+          return bytes;
+        };
+        pending.push({ seq, read, first: read().catch(() => undefined) });
         offset += length;
       }
-      // Consume in byte order even if later replies decrypt first.
-      for (const pull of pending) {
-        const bytes = await pull;
+      // A lost reply otherwise blocks all later bytes for the full socket timeout.
+      // Retry only the next needed piece, once, if newer requests are succeeding.
+      // Both attempts share the same connection limit and only one is consumed.
+      for (const { seq, read, first } of pending) {
         if (signal.aborted) return;
-        if (!bytes) throw Error('Incomplete relay range');
+        let timer = 0;
+        const retry = new Promise<ArrayBuffer>((resolve, reject) => {
+          timer = window.setTimeout(() => {
+            if (!signal.aborted && stream.relayReceived >= seq + 3)
+              read().then(resolve, reject);
+            else reject(Error('No later data'));
+          }, 1200);
+        });
+        const bytes = await Promise.any([first.then(value => {
+          if (!value) throw Error('Missing reply');
+          return value;
+        }), retry]).finally(() => clearTimeout(timer));
+        if (signal.aborted) return;
         stream.lastByte = Date.now();
         setWaiting(stream, false);
         piece(bytes);
       }
     } catch (error) {
-      if (!signal.aborted && !stream.stopped && Date.now() - stream.lastByte >= STALL_MS)
+      if (!signal.aborted && !stream.stopped && Date.now() - stream.lastByte >= STALL_MS) {
+        if (stream.directRetryAt === Infinity) stream.directRetryAt = Date.now();
         setWaiting(stream, true);
+      }
       throw error;
     }
   });
@@ -475,7 +500,7 @@ export async function watchFile(media: { id: string; url: string }, source: stri
   if (!file) throw new Error('Not a file played from a device.');
   await ready();
   const stream: Stream = {
-    id: media.id, directRetryAt: 0, lastByte: Date.now(),
+    id: media.id, directRetryAt: 0, lastByte: Date.now(), relaySequence: 0, relayReceived: 0,
     url: media.url,
     size: file.size,
     type: nameType(file.name) || 'application/octet-stream',

@@ -495,6 +495,13 @@ async function fakeShare(client: Page) {
   });
 }
 
+// WebRTC can downscale the 640x360 capture to preserve frame rate.
+async function expectSharedSize(video: ReturnType<Page['locator']>) {
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) =>
+    v.videoWidth >= 320 && v.videoWidth <= 640 && Math.abs(v.videoWidth / v.videoHeight - 16 / 9) < 0.02
+  )).toBe(true);
+}
+
 async function expectSharedPixels(client: Page) {
   const stage = client.locator('.watch-stage .shared-screen');
   await expect(stage.locator('.screen-wait')).toHaveCount(0);
@@ -546,7 +553,7 @@ test('screen share needs host approval, streams inside the player and releases c
     await button(guest, 'Choose screen').click();
     const video = page.locator('.watch-stage .shared-screen video');
     await expect(video).toBeVisible();
-    await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.videoWidth)).toBe(640);
+    await expectSharedSize(video);
     await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(0);
     await expectSharedPixels(guest);
     for (const client of [page, mobile]) {
@@ -642,11 +649,12 @@ test('host screen share supports late mobile viewers, native stop and paused ret
     await phone.getByRole('button', { name: 'Play shared screen' }).tap();
     await expect(phone.locator('.shared-screen audio')).toHaveJSProperty('paused', false);
     const video = phone.locator('.shared-screen video');
-    await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.videoWidth)).toBe(640);
+    await expectSharedSize(video);
     await expectSharedPixels(phone);
     const tools = phone.locator('.screen-tools');
+    await video.tap();
     await expect(tools).toHaveCSS('opacity', '1');
-    await expect(tools).toHaveCSS('opacity', '0', { timeout: 13000 });
+    await expect(tools).toHaveCSS('opacity', '0', { timeout: 7000 });
     await video.tap();
     await expect(tools).toHaveCSS('opacity', '1');
     await page.evaluate(() => {
@@ -758,7 +766,7 @@ test('screen sharing recovers automatically after a failed first offer', async (
     });
     await page.getByRole('button', { name: 'Share screen', exact: true }).click();
     await expect(phone.locator('body')).toHaveAttribute('data-offer-dropped', 'yes');
-    await expect(phone.locator('.shared-screen video')).toHaveJSProperty('videoWidth', 640);
+    await expectSharedSize(phone.locator('.shared-screen video'));
     await expectSharedPixels(phone);
   } finally {
     await phone.close();
@@ -789,6 +797,12 @@ test('blocked peer routes still deliver local video and a changing screen previe
   const phone = await browser.newPage({ viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true });
   try {
     await phone.addInitScript(() => {
+      const start = AudioBufferSourceNode.prototype.start;
+      AudioBufferSourceNode.prototype.start = function (...args) {
+        if (this.buffer?.sampleRate === 16000 && this.buffer.getChannelData(0).some(v => Math.abs(v) > 0.01))
+          document.body.dataset.sharedAudio = 'yes';
+        start.apply(this, args);
+      };
       RTCPeerConnection.prototype.setLocalDescription = async () => { throw new Error('Blocked peer route'); };
     });
     await enter(phone, 'Viewer', page.url());
@@ -820,6 +834,9 @@ test('blocked peer routes still deliver local video and a changing screen previe
     const first = await preview.getAttribute('src');
     await expect.poll(() => preview.getAttribute('src')).not.toBe(first);
     await expectSharedPixels(phone);
+    await expect(phone.locator('body')).toHaveAttribute('data-shared-audio','yes');
+    await phone.getByRole('button',{name:'Mute shared audio'}).click();
+    await expect(phone.getByRole('button',{name:'Enable shared audio'})).toBeVisible();
   } finally { await phone.close(); }
 });
 
@@ -938,7 +955,7 @@ test.describe.parallel('movie endurance', () => {
       const [source, viewer] = mobileSource ? [phone, page] : [page, phone];
       try {
         await viewer.addInitScript(
-          ({ mobileSource, direct, extraDelay }) => {
+          ({ mobileSource, direct, extraDelay, dropOne }) => {
             if (!direct)
               RTCPeerConnection.prototype.setLocalDescription = async () => {
                 throw Error('Relay only');
@@ -952,6 +969,11 @@ test.describe.parallel('movie endurance', () => {
                 return send.call(this, data);
               const now = performance.now();
               start ||= now;
+              if (dropOne && pulls === 40) {
+                document.body.dataset.dropped = 'yes';
+                pulls++;
+                return;
+              }
               // Delay and pace 64 KiB requests, preserving request order.
               const busy = (now - start) % 90000 > 60000;
               const delay = extraDelay + (mobileSource ? 320 : 180) + (busy ? 100 : 0);
@@ -962,7 +984,10 @@ test.describe.parallel('movie endurance', () => {
               document.body.dataset.pulls = String(++pulls);
             };
           },
-          { mobileSource, direct, extraDelay: Number(process.env.INFLIX_EXTRA_DELAY_MS || 0) },
+          {
+            mobileSource, direct, extraDelay: Number(process.env.INFLIX_EXTRA_DELAY_MS || 0),
+            dropOne: process.env.INFLIX_DROP_PULL === '1',
+          },
         );
         await enter(source, 'Host');
         await enter(viewer, 'Viewer', source.url());
@@ -1041,6 +1066,8 @@ test.describe.parallel('movie endurance', () => {
           };
         }, seconds);
         console.log(direction, result);
+        if (process.env.INFLIX_DROP_PULL === '1')
+          await expect(viewer.locator('body')).toHaveAttribute('data-dropped', 'yes');
         // Exercise late byte ranges beyond 4 GiB without counting deliberate seeks as stalls.
         const duration = await video.evaluate((v: HTMLVideoElement) => v.duration);
         for (const at of [3600, 7200, Math.floor(duration) - 60]) {
@@ -1134,6 +1161,19 @@ for (const offline of [false, true])
         console.log('Ten-minute join positions', times);
         expect(Math.min(...times)).toBeGreaterThan(initial + 28);
         expect(Math.max(...times) - Math.min(...times)).toBeLessThan(2);
+        if (!offline) {
+          // Reproduce a phone playing 55 seconds behind without the room position buffered.
+          await late.locator('.player-screen video').evaluate((v: HTMLVideoElement) => {
+            Object.defineProperty(v, 'buffered', { configurable: true, get: () => ({ length: 0 }) });
+            v.currentTime -= 55;
+          });
+          await expect.poll(async () => Math.abs((await time(late)) - (await time(page))),
+            { timeout: 18000 }).toBeLessThan(3);
+          expect(await time(page)).toBeGreaterThan(initial + 28);
+          await late.locator('.player-screen video').evaluate((v) => Reflect.deleteProperty(v, 'buffered'));
+          const recovered = await time(late);
+          await expect.poll(() => time(late)).toBeGreaterThan(recovered + 2);
+        }
         await expect(late.locator('body')).not.toHaveAttribute('data-prompted', 'yes');
       } finally {
         await late.close();
@@ -1141,3 +1181,16 @@ for (const offline of [false, true])
       }
     },
   );
+
+test('leaving the room shows the departing name', async ({page,browser}) => {
+  await enter(page,'Host');
+  const other = await browser.newPage();
+  try {
+    await enter(other,'Visitor',page.url());
+    await expect(page.locator('.notice-join')).toContainText('Visitor joined');
+    await other.locator('.room-account-button').click();
+    await other.locator('.room-guest-options').getByText('Leave room',{exact:true}).click();
+    await other.getByRole('dialog').getByRole('button',{name:'Leave room',exact:true}).click();
+    await expect(page.locator('.notice-join').filter({hasText:'Visitor left'})).toBeVisible();
+  } finally { await other.close(); }
+});

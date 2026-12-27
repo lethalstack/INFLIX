@@ -1,6 +1,6 @@
 import { request, socket } from './lib';
 
-type Pull = { id: string; kind: 'file' | 'screen'; start: number; length: number };
+type Pull = { id: string; kind: 'file' | 'screen' | 'poster'; start: number; length: number };
 const algorithm = { name: 'ECDH', namedCurve: 'P-256' };
 // One ephemeral key pair per pull. Only the public keys, IV and ciphertext
 // cross the room socket. Room membership and source routing rely on the server.
@@ -14,35 +14,45 @@ async function keys() {
   }};
 }
 
-// Share the server's twelve outstanding slots across overlapping ranges and seeks.
-let available = 12;
+// Keep the legacy limit until the connected server advertises a larger window.
+// A larger window hides long round trips without changing the server byte rate.
+let limit = 12, active = 0;
 const queue: Array<() => void> = [];
+function pump() {
+  while (active < limit && queue.length) {
+    active++;
+    queue.shift()!();
+  }
+}
+socket.on('disconnect', () => { limit = 12; });
 export async function pullMedia(input: Pull, signal?: AbortSignal) {
-  if (available) available--;
-  else await new Promise<void>(resolve => queue.push(resolve));
+  await new Promise<void>(resolve => { queue.push(resolve); pump(); });
   try {
     signal?.throwIfAborted();
     return await fetchPiece(input);
   } finally {
-    const next = queue.shift();
-    if (next) next();
-    else available++;
+    active--;
+    pump();
   }
 }
 
 async function fetchPiece(input: Pull) {
   const pair = await keys();
-  const { packet } = await request<{ packet: ArrayBuffer }>('media:pull',
+  const { packet, fileWindow } = await request<{ packet: ArrayBuffer; fileWindow?: number }>('media:pull',
     { ...input, key: btoa(String.fromCharCode(...pair.raw)) });
+  if (fileWindow === 24 && limit !== fileWindow) {
+    limit = fileWindow;
+    pump();
+  }
   const bytes = new Uint8Array(packet);
   return crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(65, 77) },
     await pair.shared(bytes.slice(0, 65)), bytes.subarray(77));
 }
 
-export function serveMedia(kind: Pull['kind'], id: string, read: (data: Pull) => Promise<ArrayBuffer>) {
+export function serveMedia(kind: Pull['kind'], id: string | null, read: (data: Pull) => Promise<ArrayBuffer>) {
   let closed = false;
   const receive = async (data: Pull & { key: string }, reply: (value: unknown) => void) => {
-    if (data.id !== id || data.kind !== kind) return reply(null);
+    if ((id !== null && data.id !== id) || data.kind !== kind) return;
     try {
       const payload = await read(data);
       const pair = await keys();

@@ -2,7 +2,7 @@ import { z } from 'zod/v3';
 
 const pull = z.object({
   id: z.string().min(1).max(64),
-  kind: z.enum(['screen', 'file']),
+  kind: z.enum(['screen', 'file', 'poster']),
   key: z.string().length(88),
   start: z.number().int().nonnegative().safe(),
   length: z.number().int().positive().max(65536),
@@ -14,7 +14,7 @@ export function attachMediaRelay(io, socket, current) {
   let active = 0, availableAt = 0;
   socket.on('media:pull', async (data, reply) => {
     if (typeof reply !== 'function') return;
-    if (active >= 12) return reply({ ok: false });
+    if (active >= 24) return reply({ ok: false });
     active++;
     try {
       const input = pull.parse(data);
@@ -28,10 +28,11 @@ export function attachMediaRelay(io, socket, current) {
       const room = await current();
       const people = room.people instanceof Map ? [...room.people.values()] : Object.values(room.people);
       const presenter = people.find(p => p.online && p.screenId);
-      const item = room.playlist.find(m => m.id === room.currentId);
+      const poster = input.kind === 'poster';
+      const item = room.playlist.find(m => m.id === (poster ? input.id : room.currentId));
       const source = input.kind === 'screen'
         ? presenter?.screenId === input.id && presenter
-        : !presenter && item?.id === input.id && item.url.startsWith('local:') && people.find(p => p.id === item.by);
+        : (poster ? !item?.adult && item?.kind === 'video' : !presenter) && item?.id === input.id && item.url.startsWith('local:') && people.find(p => p.id === item.by);
       if (!source?.online || !source.socketId || source.socketId === socket.id) throw Error();
       const local = io.sockets.sockets.get(source.socketId);
       const packet = local
@@ -39,7 +40,7 @@ export function attachMediaRelay(io, socket, current) {
         : (await io.to(source.socketId).timeout(4500).emitWithAck('media:read', input))[0];
       if (!Buffer.isBuffer(packet) || packet.length > input.length + 93 || packet.length <= 93)
         throw Error();
-      reply({ ok: true, packet });
+      reply({ ok: true, packet, ...(input.kind === 'file' && {fileWindow: 24}) });
     } catch {
       reply({ ok: false });
     } finally {

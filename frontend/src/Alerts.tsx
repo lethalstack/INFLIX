@@ -60,7 +60,7 @@ export function AlertButton({ compact = false }: { compact?: boolean }) {
 
 // Two short, overlapping glass transients with a softer, lower room-chat variant.
 let audio: AudioContext | undefined;
-let lastTone = 0;
+const lastTone = { join: 0, leave: 0, message: 0 };
 function unlock() {
   if (!window.AudioContext || muted()) return;
   try {
@@ -70,22 +70,26 @@ function unlock() {
     /* Visual notifications still work without audio. */
   }
 }
-export function chime(kind: 'room' | 'direct' | 'post' | 'join') {
+export function chime(kind: 'room' | 'direct' | 'post' | 'join' | 'leave') {
+  const group = kind === 'join' || kind === 'leave' ? kind : 'message';
   if (
     !audio ||
     audio.state !== 'running' ||
     document.hidden ||
     muted() ||
-    Date.now() - lastTone < 900
+    Date.now() - lastTone[group] < 900
   )
     return;
-  lastTone = Date.now();
-  const base = kind === 'join' ? 415 : kind === 'room' ? 640 : kind === 'direct' ? 800 : 720;
+  lastTone[group] = Date.now();
+  const base = kind === 'leave' ? 380 : kind === 'join' ? 415 : kind === 'room' ? 640 : kind === 'direct' ? 800 : 720;
   const start = audio.currentTime;
   for (const [delay, ratio, volume, decay] of kind === 'join' ? [
     [0, 0.75, 0.064, 0.105],
     [0.055, 1.25, 0.052, 0.17],
     [0.13, 2, 0.037, 0.35],
+  ] : kind === 'leave' ? [
+    [0, 1.6, 0.048, 0.13],
+    [0.095, 1, 0.043, 0.26],
   ] : [
     [0, 1, 0.07, 0.16],
     [0, 2.63, 0.014, 0.08],

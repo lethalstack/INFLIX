@@ -1,9 +1,11 @@
+import { previewEncoder, previewPlayer } from './screenPreview';
+import RotateDevice from './RotateDevice';
 import { pullMedia, serveMedia } from './mediaRelay';
 import { MediaLoading } from './Loading';
 import { mediaConfiguration, publishDescription } from './rtcConfig';
 import ReactionLayer from './ReactionBurst';
 import { useEffect, useRef, useState } from 'react';
-import { Maximize, Minimize, RotateCw, Volume2, VolumeX } from 'lucide-react';
+import { Maximize, Minimize, Volume2, VolumeX } from 'lucide-react';
 import { generateUUID, request, socket } from './lib';
 import type { Person, Room } from './types';
 
@@ -94,7 +96,7 @@ export function useScreenShare(room: Room, me: string, notify: (message: string)
         video: {
           displaySurface: 'browser',
           frameRate: { ideal: 24, max: 30 },
-          width: { ideal: 1920 },
+          width: { ideal: 1280, max: 1920 },
         },
         audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
         systemAudio: 'include',
@@ -220,7 +222,18 @@ function connectScreen(
         }
       };
       if (local) {
-        local.getTracks().forEach((track) => pc.addTrack(track, local));
+        for (const track of local.getTracks()) {
+          if (track.kind === 'video' && 'contentHint' in track) track.contentHint = 'motion';
+          const sender = pc.addTrack(track, local);
+          if (track.kind === 'video' && sender?.getParameters) {
+            const params = sender.getParameters();
+            params.degradationPreference = 'maintain-framerate';
+            if (params.encodings?.length) {
+              params.encodings[0].maxBitrate = 3500000;
+              void sender.setParameters(params).catch(() => {});
+            }
+          }
+        }
         await publishDescription(pc, data => send(from, signal.link, data));
         return;
       }
@@ -346,59 +359,81 @@ export function ScreenStage({
     setToolsHidden(false);
     window.clearTimeout(hideTimer.current);
     if (!local && (rendered || preview))
-      hideTimer.current = window.setTimeout(() => setToolsHidden(true), 10000);
+      hideTimer.current = window.setTimeout(() => setToolsHidden(true), 5000);
   }
   const retries = useRef(0);
   const [failed, setFailed] = useState(false);
   const [rendered, setRendered] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const [preview, setPreview] = useState<string>();
-  // A low-bandwidth visual fallback while no WebRTC frames are arriving.
-  // Pull one frame at a time and release it when direct playback recovers.
+  const previewSound = useRef<ReturnType<typeof previewPlayer> | null>(null);
+  const [previewAudio, setPreviewAudio] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [needsAudio, setNeedsAudio] = useState(false);
+  const muteRef = useRef(false);
+  muteRef.current = muted;
   useEffect(() => {
     const id = owner.screenId!;
     if (local) {
-      return serveMedia('screen', id, async () => {
+      const encoder = previewEncoder(local);
+      const stop = serveMedia('screen', id, async ({start}) => {
         const el = video.current;
         if (!el || !el.videoWidth || !local.getVideoTracks().some(t => t.readyState === 'live')) throw Error();
+        const audio = encoder.capture(start);
         const canvas = document.createElement('canvas');
-        for (const size of [960, 640, 400]) {
+        for (const size of [960, 640, 400, 240]) {
           const scale = Math.min(1, size / Math.max(el.videoWidth, el.videoHeight));
           canvas.width = Math.round(el.videoWidth * scale);
           canvas.height = Math.round(el.videoHeight * scale);
           canvas.getContext('2d')!.drawImage(el, 0, 0, canvas.width, canvas.height);
           const frame = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.65));
-          if (frame && frame.size <= 65536) return frame.arrayBuffer();
+          if (frame && frame.size + audio.byteLength <= 65536) return new Blob([audio, frame]).arrayBuffer();
         }
         throw Error();
       });
+      return () => { stop(); encoder.close(); };
     }
     if (rendered || blocked) return;
-    let closed = false, previous = '', timer: number;
+    const player = previewPlayer();
+    previewSound.current = player;
+    const controller = new AbortController();
+    let previous = '', timer: number, active = 0, sent = 0, displayed = 0, retryAt = 0;
+    // Overlap round trips and discard late images instead of allowing a backlog.
     const refresh = async () => {
-      if (closed) return;
-      let delay = 120;
+      if (document.hidden || active >= 3 || Date.now() < retryAt) return;
+      const sequence = ++sent;
+      active++;
       try {
-        if (document.hidden) throw Error();
-        const bytes = await pullMedia({ kind: 'screen', id, start: 0, length: 65536 });
-        if (closed) return;
-        const next = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
+        const bytes = await pullMedia({ kind: 'screen', id, start: player.start, length: 65536 }, controller.signal);
+        if (controller.signal.aborted || sequence <= displayed) return;
+        displayed = sequence;
+        if (muteRef.current) player.mute(true);
+        const image = player.read(bytes);
+        setPreviewAudio(player.hasAudio);
+        setNeedsAudio(player.blocked);
+        const next = URL.createObjectURL(new Blob([image], { type: 'image/jpeg' }));
         setPreview(next);
         if (previous) URL.revokeObjectURL(previous);
         previous = next;
       } catch {
-        if (closed) return;
+        if (controller.signal.aborted || sequence < displayed) return;
+        retryAt = Date.now() + 800;
         setPreview(undefined);
-        delay = 1800;
-      }
-      timer = window.setTimeout(refresh, delay);
+      } finally { active--; }
     };
-    timer = window.setTimeout(refresh, 4000);
+    timer = window.setTimeout(() => {
+      void refresh();
+      timer = window.setInterval(refresh, 80);
+    }, 2500);
     return () => {
-      closed = true;
+      controller.abort();
       window.clearTimeout(timer);
       if (previous) URL.revokeObjectURL(previous);
+      player.close();
+      previewSound.current = null;
+      setPreviewAudio(false);
       setPreview(undefined);
+      setNeedsAudio(false);
     };
   }, [local, owner.screenId, rendered, blocked]);
   useEffect(() => {
@@ -435,9 +470,7 @@ export function ScreenStage({
   }, [local]);
   const [attempt, setAttempt] = useState(0);
   const audio = useRef<HTMLAudioElement>(null);
-  const [muted, setMuted] = useState(false);
-  const [needsAudio, setNeedsAudio] = useState(false);
-  const sound = stream?.getAudioTracks()[0];
+  const sound = rendered ? stream?.getAudioTracks()[0] : undefined;
   useEffect(() => {
     const el = audio.current;
     if (!el || !sound || local) return;
@@ -474,6 +507,10 @@ export function ScreenStage({
     if (!el) return;
     const silence = !muted && !needsAudio;
     setMuted(silence);
+    if (previewSound.current?.hasAudio) {
+      previewSound.current.mute(silence);
+      return;
+    }
     el.muted = silence;
     if (!silence)
       void el
@@ -643,7 +680,7 @@ export function ScreenStage({
           {local ? 'You’re sharing' : <><b>{owner.name}</b> {preview ? '· Screen preview' : 'is sharing'}</>}
         </span>
         {stop && <button onClick={stop}>Stop sharing</button>}
-        {!local && sound && (
+        {!local && (sound || previewAudio) && (
           <button
             aria-label={muted || needsAudio ? 'Enable shared audio' : 'Mute shared audio'}
             onClick={toggleAudio}
@@ -657,7 +694,7 @@ export function ScreenStage({
             aria-pressed={rotated}
             onClick={() => setRotated((value) => !value)}
           >
-            <RotateCw size={17} />
+            <RotateDevice />
           </button>
         )}
         {!local && document.fullscreenEnabled && (

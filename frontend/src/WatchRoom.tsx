@@ -1,3 +1,4 @@
+import { QueueThumbnail, useQueueThumbnails } from './QueueThumbnail';
 import { ButtonLoading } from './Loading';
 import { Skeleton } from './Skeleton';
 import RoomAppearance from './RoomAppearance';
@@ -6,7 +7,7 @@ import "./WatchRoom.css";
 import { WorldCache } from './world/WorldCache';
 import WorldPanel from './world/WorldEntry';
 import WorldButton from './world/WorldButton';
-import { useCallback, useMemo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useMemo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowRight,
@@ -57,7 +58,7 @@ import { useWakeLock } from './useWakeLock';
 import { youtubeId, youtubeTitle } from './youtube';
 import { embedFor, isSyncedEmbed, isAdultEmbed } from './embeds';
 import { fileKind, fileTitle } from './uploads';
-import { beginLocalAddition, chooseLocal, chosenLocal, localUrl, onLocalChange } from './localFiles';
+import { beginLocalAddition, chooseLocal, localUrl } from './localFiles';
 import { quickReactions, extraReactions } from './ReactionBurst';
 import InstallPill from './InstallPill';
 
@@ -89,8 +90,7 @@ function guessKind(link: string): 'video' | 'audio' {
 
 function QueueFrame({ url }: { url: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const local = useSyncExternalStore(onLocalChange, () => chosenLocal(url));
-  const src = local || (/^https?:\/\/[^?#]+\.(mp4|webm|mov|m4v|ogv)(?:[?#]|$)/i.test(url) ? url : null);
+  const src = /^https?:\/\/[^?#]+\.(mp4|webm|mov|m4v|ogv)(?:[?#]|$)/i.test(url) ? url : null;
 
   useEffect(() => {
     const surface = canvas.current;
@@ -285,6 +285,8 @@ export default function WatchRoom({
   // A closed drawer can't be tabbed into. Set directly, since React 18 ignores an `inert` prop.
   const drawerRef = useRef<HTMLElement>(null);
   // Per viewer only. Never send a poster to the room or load one before consent.
+  useQueueThumbnails(room.playlist, identity.id);
+  const [bufferLabel, setBufferLabel] = useState('');
   const [posters, setPosters] = useState<Record<string, string>>({});
   function loadPoster(id: string) {
     if (posters[id]) return;
@@ -472,7 +474,7 @@ export default function WatchRoom({
     layout.addEventListener('change', update);
     return () => layout.removeEventListener('change', update);
   }, []);
-  const arrivals = !compactNotices && <NoticeStack notices={roomNotices.filter(n => n.kind === 'join')} dismiss={dismiss} />;
+  const arrivals = !compactNotices && <NoticeStack notices={roomNotices.filter(n => n.kind === 'join' || n.kind === 'leave')} dismiss={dismiss} />;
   const pushNotice = useCallback(
     (notice: Notice, ms: number) => {
       setNotices((shown) => [...shown.filter((n) => n.id !== notice.id), notice].slice(-3));
@@ -529,14 +531,20 @@ export default function WatchRoom({
     }
   }, [room.messages, identity.id, pushNotice, openChat]);
   // Retained participants can reconnect without appearing as new arrivals.
-  const previousMembers = useRef(new Set(room.participants.map(p => p.id)));
+  const previousMembers = useRef(new Map(room.participants.map(p => [p.id, p.name])));
   useEffect(() => {
     for (const person of room.participants) {
       if (person.id === identity.id || previousMembers.current.has(person.id) || !person.online) continue;
       chime('join');
       pushNotice({ id: 'join-' + person.id, kind: 'join', title: person.name, text: 'joined' }, 3800);
     }
-    previousMembers.current = new Set(room.participants.map(p => p.id));
+    const next = new Map(room.participants.map(p => [p.id, p.name]));
+    for (const [id, name] of previousMembers.current) {
+      if (id === identity.id || next.has(id)) continue;
+      chime('leave');
+      pushNotice({ id: 'leave-' + id, kind: 'leave', title: name, text: 'left' }, 3800);
+    }
+    previousMembers.current = next;
   }, [room.participants, identity.id, pushNotice]);
   const callerIds = room.participants
     .filter((p) => p.inCall && p.online && p.id !== identity.id)
@@ -1318,6 +1326,7 @@ useEffect(() => {
             local={screen.owner.id === identity.id ? screen.stream : undefined}
             stop={screen.canStop ? screen.toggle : undefined} />
         ) : <Player
+          onBuffer={setBufferLabel}
           arrivals={arrivals}
           connected={connected}
           room={room}
@@ -1578,7 +1587,7 @@ useEffect(() => {
                     const unsynced = !!itemEmbed && !isSyncedEmbed(itemEmbed);
                     const label =
                       media.id === room.currentId
-                        ? 'Now playing'
+                        ? bufferLabel || 'Now playing'
                         : media.kind === 'audio'
                           ? 'Music'
                           : 'Video';
@@ -1597,7 +1606,7 @@ useEffect(() => {
                               <span className="queue-age-badge">18+</span>
                             ) : media.kind === 'audio' ? <Music2 size={20} /> : <Film size={20} />}
                             {!thumb && !itemEmbed && !media.adult && media.kind === 'video' && (
-                              <QueueFrame url={media.url} />
+                              media.url.startsWith('local:') ? <QueueThumbnail media={media} /> : <QueueFrame url={media.url} />
                             )}
                             {thumb && (
                               <img
@@ -1847,7 +1856,7 @@ useEffect(() => {
           )}
         </div>
       </nav>
-      {!fullscreen && <NoticeStack notices={compactNotices ? roomNotices : roomNotices.filter(n => n.kind !== 'join')} dismiss={dismiss} />}
+      {!fullscreen && <NoticeStack notices={compactNotices ? roomNotices : roomNotices.filter(n => n.kind !== 'join' && n.kind !== 'leave')} dismiss={dismiss} />}
       {modal === 'media' && (
         <Modal
           title="What’s the mood tonight?"
