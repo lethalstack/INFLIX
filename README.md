@@ -41,7 +41,9 @@ The web build writes to `dist/`. Edit the sources in `frontend/`. Keep secrets o
 
 [File sharing](frontend/src/fileShare.ts) serves local files over WebRTC through the [stream worker](frontend/public/stream-sw.js). The original device needs to keep the file available. [Screen sharing](frontend/src/ScreenShare.tsx) uses a separate connection for each viewer. Both use [the same connection settings](frontend/src/rtcConfig.ts).
 
-For networks that block direct connections, configure `CLOUDFLARE_TURN_KEY_ID` and `CLOUDFLARE_TURN_API_TOKEN` on the service answering the web origin’s [`/api/ice`](api/ice.js). [The server](backend/src/ice.js) also accepts `ICE_SERVERS_JSON`. Keep provider secrets server-side. Check that the response includes a `turn:` or `turns:` URL without logging credentials.
+If a direct route stalls, the [room relay](backend/src/mediaRelay.js) can forward encrypted file ranges or a low-frame-rate, silent screen preview. It checks current room membership and the active source for each pull. The relay does not store files. Both devices must remain online. The server routes ephemeral keys, so clients rely on it for peer identity. Budget for server egress of up to about 2 MiB/s per fallback viewer. Monitor bandwidth before a wider rollout.
+
+For full WebRTC video and audio on networks that block direct connections, configure `CLOUDFLARE_TURN_KEY_ID` and `CLOUDFLARE_TURN_API_TOKEN` on the service answering the web origin’s [`/api/ice`](api/ice.js). [The server](backend/src/ice.js) also accepts `ICE_SERVERS_JSON`. Keep provider secrets server-side. Check that the response includes a `turn:` or `turns:` URL without logging credentials.
 
 Before release, put one phone on cellular and one laptop on Wi-Fi. Queue a different local file on each, let the first finish, seek in the second, then share the laptop screen and join from the phone. Confirm advancing frames on the receiver and check the selected WebRTC candidate pair for a relay on a network where direct connections fail.
 

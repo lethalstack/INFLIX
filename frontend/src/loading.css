@@ -131,7 +131,10 @@ button:disabled:has(> .load-button) {
 }
 
 .inflix-load.load-media {
-  --size: 28px;
+  --size: 19px;
+  background: rgb(0 0 0 / 42%);
+  border-radius: 50%;
+  box-shadow: 0 0 0 8px rgb(0 0 0 / 42%);
   pointer-events: none;
   filter: drop-shadow(0 1px 4px rgb(0 0 0 / 65%));
 }

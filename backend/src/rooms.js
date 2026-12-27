@@ -1,3 +1,4 @@
+import { attachMediaRelay } from './mediaRelay.js';
 import { queueRoom } from './push.js';
 import recovery from '../../shared/roomRecovery.json' with { type: 'json' };
 import { prepareTheme, themeInfo, themeImage } from './roomTheme.js';
@@ -645,6 +646,7 @@ export function attachRooms(
       updateScreen(room, room.people.get(socket.data.personId), data);
       broadcast(room);
     });
+    attachMediaRelay(io, socket, current);
     event('screen:signal', (data) => {
       relayScreen(io, current(), socket.data.personId, data);
     });

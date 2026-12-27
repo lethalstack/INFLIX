@@ -782,3 +782,43 @@ test('a busy room records an absent guest after only the host reconnects', async
     await guest.close();
   }
 });
+
+test('blocked peer routes still deliver local video and a changing screen preview', async ({page, browser}) => {
+  await fakeShare(page);
+  await enter(page, 'Host');
+  const phone = await browser.newPage({ viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true });
+  try {
+    await phone.addInitScript(() => {
+      RTCPeerConnection.prototype.setLocalDescription = async () => { throw new Error('Blocked peer route'); };
+    });
+    await enter(phone, 'Viewer', page.url());
+    await page.getByRole('button', {name: 'Dive IN'}).click();
+    await page.getByRole('tab', {name: 'Play without uploading'}).click();
+    await page.getByLabel('Video or song').setInputFiles(path.resolve('tests/fixtures/flower.mp4'));
+    await page.getByRole('button', {name: 'Add to our queue'}).click();
+    const video = phone.locator('.player-screen video');
+    await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThanOrEqual(3);
+    const result = await video.evaluate(async (v: HTMLVideoElement) => {
+      const data = await (await fetch(v.currentSrc)).arrayBuffer();
+      return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', data)));
+    });
+    expect(result).toEqual(Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', mediaBytes))));
+    await video.evaluate((v: HTMLVideoElement) => {
+      const play = v.play.bind(v);
+      let attempts = 0;
+      v.play = () => {
+        if (++attempts <= 2) return Promise.reject(new DOMException('Interrupted while buffering', 'AbortError'));
+        return play();
+      };
+    });
+    await page.getByRole('button', {name:'Play for everyone', exact:true}).first().click();
+    await expect(phone.getByText('Tap to join playback on this device')).toHaveCount(0);
+    await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(1);
+    await page.getByRole('button', { name: 'Share screen', exact: true }).click();
+    const preview = phone.locator('img.screen-preview');
+    await expect(preview).toBeVisible();
+    const first = await preview.getAttribute('src');
+    await expect.poll(() => preview.getAttribute('src')).not.toBe(first);
+    await expectSharedPixels(phone);
+  } finally { await phone.close(); }
+});

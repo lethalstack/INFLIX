@@ -78,9 +78,26 @@ test('Redis shares room state and Socket.IO events across independent servers', 
     const sharing = next(host, 'room:state');
     assert.equal((await emit(guest, 'screen:set', share)).ok, true);
     assert.equal((await sharing).participants.find(p => p.id === guestIdentity.id).screenId, share.id);
+    // ioredis-mock has no PUBSUB NUMSUB. Both test servers are subscribed.
+    servers[0].io.of('/').adapter.serverCount = async () => servers.length;
+    // Real ioredis emits messageBuffer for text acknowledgments too.
+    const subscriber = servers[0].io.of('/').adapter.subClient;
+    subscriber.on('message', (channel, text) => subscriber.emit('messageBuffer', Buffer.from(channel), Buffer.from(text)));
+    const pull = { kind: 'screen', id: share.id, key: 'a'.repeat(88), start: 0, length: 65536 };
+    assert.equal((await emit(host, 'media:pull', { ...pull, id: randomUUID() })).ok, false);
+    assert.equal((await emit(host, 'media:pull', { ...pull, length: 65537 })).ok, false);
+    const packet = Buffer.alloc(8192, 42);
+    guest.once('media:read', (request, reply) => {
+      assert.deepEqual(request, pull);
+      reply(packet);
+    });
+    const response = await emit(host, 'media:pull', pull);
+    assert.equal(response.ok, true);
+    assert.deepEqual(response.packet, packet);
     const stopped = next(guest, 'room:state');
     assert.equal((await emit(host, 'screen:set', { ...share, active: false })).ok, true);
     assert.ok((await stopped).participants.every(p => !p.screenId));
+    assert.equal((await emit(host, 'media:pull', pull)).ok, false);
     const redis = services[0].redis;
     const originalEval = redis.eval;
     const originalSmembers = redis.smembers;

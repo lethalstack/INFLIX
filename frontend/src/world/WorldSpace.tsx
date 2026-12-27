@@ -1229,7 +1229,7 @@ export default function WorldSpace({ counts, account, section, room, description
                   </button>
                 </div>
                 <button
-                  className="ws-delete"
+                  className="ws-clear-list"
                   disabled={busy}
                   onClick={() => {
                     chooseScope(sent ? 'outgoing' : 'incoming');

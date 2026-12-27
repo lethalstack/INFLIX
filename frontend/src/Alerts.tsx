@@ -70,7 +70,7 @@ function unlock() {
     /* Visual notifications still work without audio. */
   }
 }
-export function chime(kind: 'room' | 'direct' | 'post') {
+export function chime(kind: 'room' | 'direct' | 'post' | 'join') {
   if (
     !audio ||
     audio.state !== 'running' ||
@@ -80,9 +80,13 @@ export function chime(kind: 'room' | 'direct' | 'post') {
   )
     return;
   lastTone = Date.now();
-  const base = kind === 'room' ? 640 : kind === 'direct' ? 800 : 720;
+  const base = kind === 'join' ? 415 : kind === 'room' ? 640 : kind === 'direct' ? 800 : 720;
   const start = audio.currentTime;
-  for (const [delay, ratio, volume, decay] of [
+  for (const [delay, ratio, volume, decay] of kind === 'join' ? [
+    [0, 0.75, 0.064, 0.105],
+    [0.055, 1.25, 0.052, 0.17],
+    [0.13, 2, 0.037, 0.35],
+  ] : [
     [0, 1, 0.07, 0.16],
     [0, 2.63, 0.014, 0.08],
     [0.085, 1.48, 0.048, 0.28],

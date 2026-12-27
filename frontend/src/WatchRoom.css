@@ -2179,7 +2179,7 @@
   width: calc(30 * var(--u));
   height: calc(30 * var(--u));
   border-radius: 50%;
-  color: var(--rm-danger-text);
+  color: #a5a7b0;
   opacity: 0;
   transition:
     opacity var(--t-base) var(--rm-ease),
@@ -3725,7 +3725,7 @@ html body .account-dialog input:-webkit-autofill:focus {
   }
 }
 
-.shared-screen:fullscreen video.share-rotated {
+.shared-screen:fullscreen .share-rotated {
   position: absolute;
   left: 50%;
   top: 50%;
@@ -3858,15 +3858,39 @@ html body .account-dialog input:-webkit-autofill:focus {
   color: #c8c9d0;
   pointer-events: none;
 }
-.watch-app .notice-join::before {
-  content: '';
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #ff3450;
-  margin-right: 3px;
+.watch-app .player-frame > .notice-stack,
+.watch-app .shared-screen > .notice-stack {
+  position: absolute;
+  inset: 14px 14px auto auto;
+  width: min(300px, calc(100% - 84px));
+  z-index: 5;
 }
+@media (min-width: 1024px) {
+  .watch-app:has(.notice-join) > .notice-stack { margin-top: 50px; }
+}
+.watch-app > .notice-stack .notice-join { order: 1; }
+.notice-join svg { flex: none; color: var(--rm-red); }
+.notice-chat { touch-action: pan-y; user-select: none; }
+.screen-preview {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  z-index: 1;
+}
+.shared-screen:not(:fullscreen) .screen-wait {
+  width: max-content;
+  font-size: 12px;
+  padding: 6px 12px;
+}
+.shared-screen:not(:fullscreen) .screen-tools {
+  padding: 3px 4px 3px 12px;
+  font-size: 12px;
+}
+.shared-screen:not(:fullscreen) .screen-tools button { min-height: 28px; }
+.screen-tools > span { display: flex; gap: 4px; min-width: 0; }
+.screen-tools b { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .notice-join strong {
   overflow: hidden;
   white-space: nowrap;

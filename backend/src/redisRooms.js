@@ -1,3 +1,4 @@
+import { attachMediaRelay } from './mediaRelay.js';
 import { queueRoom } from './push.js';
 import recovery from '../../shared/roomRecovery.json' with { type: 'json' };
 import { prepareTheme, themeInfo, themeImage } from './roomTheme.js';
@@ -802,6 +803,7 @@ export async function attachRedisRooms(
     event('screen:set', async (data) => {
       await change(room => updateScreen(room, room.people[socket.data.personId], data));
     });
+    attachMediaRelay(io, socket, current);
     event('screen:signal', async (data) => {
       relayScreen(io, await current(), socket.data.personId, data);
     });

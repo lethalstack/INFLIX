@@ -1,3 +1,4 @@
+import { pullMedia, serveMedia } from './mediaRelay';
 import { MediaLoading } from './Loading';
 import { mediaConfiguration, publishDescription } from './rtcConfig';
 import ReactionLayer from './ReactionBurst';
@@ -312,11 +313,13 @@ function includesPresenter(ctx: CanvasRenderingContext2D, video: HTMLVideoElemen
 }
 
 export function ScreenStage({
+  arrivals,
   owner,
   local,
   people,
   stop,
 }: {
+  arrivals?: React.ReactNode;
   owner: Person;
   local?: MediaStream;
   people: Person[];
@@ -342,17 +345,66 @@ export function ScreenStage({
   function showTools() {
     setToolsHidden(false);
     window.clearTimeout(hideTimer.current);
-    if (!local && rendered)
+    if (!local && (rendered || preview))
       hideTimer.current = window.setTimeout(() => setToolsHidden(true), 10000);
   }
   const retries = useRef(0);
   const [failed, setFailed] = useState(false);
   const [rendered, setRendered] = useState(false);
   const [blocked, setBlocked] = useState(false);
+  const [preview, setPreview] = useState<string>();
+  // A low-bandwidth visual fallback while no WebRTC frames are arriving.
+  // Pull one frame at a time and release it when direct playback recovers.
+  useEffect(() => {
+    const id = owner.screenId!;
+    if (local) {
+      return serveMedia('screen', id, async () => {
+        const el = video.current;
+        if (!el || !el.videoWidth || !local.getVideoTracks().some(t => t.readyState === 'live')) throw Error();
+        const canvas = document.createElement('canvas');
+        for (const size of [960, 640, 400]) {
+          const scale = Math.min(1, size / Math.max(el.videoWidth, el.videoHeight));
+          canvas.width = Math.round(el.videoWidth * scale);
+          canvas.height = Math.round(el.videoHeight * scale);
+          canvas.getContext('2d')!.drawImage(el, 0, 0, canvas.width, canvas.height);
+          const frame = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.65));
+          if (frame && frame.size <= 65536) return frame.arrayBuffer();
+        }
+        throw Error();
+      });
+    }
+    if (rendered || blocked) return;
+    let closed = false, previous = '', timer: number;
+    const refresh = async () => {
+      if (closed) return;
+      let delay = 120;
+      try {
+        if (document.hidden) throw Error();
+        const bytes = await pullMedia({ kind: 'screen', id, start: 0, length: 65536 });
+        if (closed) return;
+        const next = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
+        setPreview(next);
+        if (previous) URL.revokeObjectURL(previous);
+        previous = next;
+      } catch {
+        if (closed) return;
+        setPreview(undefined);
+        delay = 1800;
+      }
+      timer = window.setTimeout(refresh, delay);
+    };
+    timer = window.setTimeout(refresh, 4000);
+    return () => {
+      closed = true;
+      window.clearTimeout(timer);
+      if (previous) URL.revokeObjectURL(previous);
+      setPreview(undefined);
+    };
+  }, [local, owner.screenId, rendered, blocked]);
   useEffect(() => {
     showTools();
     return () => window.clearTimeout(hideTimer.current);
-  }, [local, rendered, expanded]);
+  }, [local, rendered, expanded, !!preview]);
 
   useEffect(() => {
     if (!local) return;
@@ -522,6 +574,9 @@ export function ScreenStage({
       onPointerDown={showTools}
       onFocus={showTools}
     >
+      {arrivals}
+      {preview && !rendered && <img className={'screen-preview' + (expanded && rotated ? ' share-rotated' : '')}
+        src={preview} alt={owner.name + ' shared screen preview'} />}
       <ReactionLayer fullscreen={expanded} />
       <video
         className={expanded && rotated ? 'share-rotated' : undefined}
@@ -556,8 +611,8 @@ export function ScreenStage({
           <span>Switch to the content you want everyone to see.</span>
         </div>
       )}
-      {!local && !rendered && !failed && !blocked && <MediaLoading message="Connecting to shared screen…" />}
-      {!local && (failed || blocked) && (
+      {!local && !preview && !rendered && !failed && !blocked && <MediaLoading message="Connecting to shared screen…" />}
+      {!local && !preview && (failed || blocked) && (
         <div className="screen-wait" role="status">
           {blocked ? (
             <button
@@ -585,7 +640,7 @@ export function ScreenStage({
       )}
       <div className="screen-tools" data-hidden={toolsHidden && !needsAudio}>
         <span>
-          {local ? 'You’re sharing' : rendered ? owner.name + ' is sharing' : 'Screen share'}
+          {local ? 'You’re sharing' : <><b>{owner.name}</b> {preview ? '· Screen preview' : 'is sharing'}</>}
         </span>
         {stop && <button onClick={stop}>Stop sharing</button>}
         {!local && sound && (

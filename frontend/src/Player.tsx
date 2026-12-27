@@ -24,7 +24,7 @@ import InflixAI from './InflixAI';
 import { request, socket, time } from './lib';
 import { chooseLocal, chosenLocal, localFile, onLocalChange } from './localFiles';
 import { createEmbedEngine, embedFor, isSyncedEmbed, isAdultEmbed } from './embeds';
-import { onStreamChange, shareFiles, streamWaiting, watchFile } from './fileShare';
+import { onStreamChange, serveCurrentFile, shareFiles, streamWaiting, watchFile } from './fileShare';
 import type { DisplayMode, Engine, Identity, Playback, Room } from './types';
 import {
   YT_STATE,
@@ -78,6 +78,7 @@ export default function Player({
   onAdd,
   notify,
   overlay,
+  arrivals,
   onFullscreen,
   onReveal,
   roomPanel = null,
@@ -94,6 +95,7 @@ export default function Player({
   notify: (message: string) => void;
   // Shown over the video in fullscreen (chat).
   overlay?: React.ReactNode;
+  arrivals?: React.ReactNode;
   onFullscreen?: (on: boolean) => void;
   // Current room sidebar/dock panel. Used only to coordinate mobile AI dismissal.
   roomPanel?: string | null;
@@ -396,7 +398,7 @@ export default function Player({
       Array.from({ length: video.buffered.length }, (_, i) => i).some(
         (i) =>
           video.buffered.start(i) <= targetTime &&
-          video.buffered.end(i) >= Math.min(duration, targetTime + 2 * target.rate),
+          video.buffered.end(i) >= Math.min(duration, targetTime + 4 * target.rate),
       );
     // After an actual underrun, rebuild a small continuous buffer before
     // resuming. A new remote seek or pause always takes priority.
@@ -404,7 +406,7 @@ export default function Player({
       const at = video.currentTime;
       const filled = Array.from({ length: video.buffered.length }, (_, i) => i).some(
         i => video.buffered.start(i) <= at &&
-          video.buffered.end(i) >= Math.min(duration - 0.05, at + 2 * target.rate),
+          video.buffered.end(i) >= Math.min(duration - 0.05, at + 4 * target.rate),
       );
       if (target.playing && !newStreamTarget && !filled && Date.now() < refillUntil.current)
         return;
@@ -443,7 +445,10 @@ export default function Player({
       playAttempt.current = engine;
       engine
         .play()
-        .catch(() => {
+        .catch((error) => {
+          // A waiting event, seek or queue change can interrupt play().
+          // Only an autoplay policy rejection needs a user gesture.
+          if (engine.nudges && error?.name !== 'NotAllowedError') throw error;
           // A browser that won't start sound without a tap (someone who has just joined, say)
           // still starts a silent video: join in silently, and ask for a tap for the sound.
           if (
@@ -452,7 +457,7 @@ export default function Player({
             !state.current.playing ||
             document.visibilityState !== 'visible'
           )
-            throw new Error('Playback was blocked.');
+            throw error;
           setSilenced(true);
           engine.setVolume(volumeRef.current.volume, true);
           return engine.play();
@@ -460,7 +465,8 @@ export default function Player({
         .then(() => {
           if (engineRef.current === engine) setBlocked(false);
         })
-        .catch(() => {
+        .catch((error) => {
+          if (engine.nudges && error?.name !== 'NotAllowedError') return;
           // In the background it just keeps trying; asking for a tap waits until they're back.
           if (
             engineRef.current === engine &&
@@ -672,6 +678,9 @@ export default function Player({
   }, [apply, reconcilePlayback, connected]);
   // Friends fetch a file that's open on this device from it, and this device does the same.
   useEffect(() => shareFiles(), []);
+  useEffect(() => {
+    if (media?.by === meId && localSource) return serveCurrentFile(media.id, media.url);
+  }, [meId, media?.id, media?.by, media?.url, localSource]);
   useEffect(() => {
     streamRetries.current = 0;
     if (!media || !sharerId || localSource) return;
@@ -1380,7 +1389,7 @@ export default function Player({
       {/* YouTube's frame swallows mouse moves, so this edge brings the controls back. */}
       {controlsHidden && <div className="controls-wake" onPointerEnter={wake} />}
       <ReactionLayer fullscreen={isFullscreen} />
-      {isFullscreen && overlay}
+      {isFullscreen ? overlay : arrivals}
       {isFullscreen && media && !audio && !controlsHidden && (
         <button
           className="fs-turn"
@@ -1481,11 +1490,11 @@ export default function Player({
             if (!state.current.playing) return;
             setLoading(true);
             if (streamSrc && !el.paused && !el.seeking && el.currentTime > 0 && !el.ended) {
-              refillUntil.current = Date.now() + 4000;
+              refillUntil.current = Date.now() + 9000;
               el.pause();
             }
           }}
-          onPlaying={() => setLoading(false)}
+          onPlaying={() => { setLoading(false); setBlocked(false); }}
           onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
           onDurationChange={(e) => setDuration(e.currentTarget.duration)}
           onEnded={() => endedRef.current()}

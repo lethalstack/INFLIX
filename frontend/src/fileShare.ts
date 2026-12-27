@@ -1,5 +1,7 @@
 import { mediaConfiguration, publishDescription } from './rtcConfig';
-// A file "played without uploading" never goes to a server. The device it's on streams it
+import { pullMedia, serveMedia } from './mediaRelay';
+// Prefer direct streaming. If ICE fails, relay encrypted pieces without storing the file.
+// The device holding the file normally streams it
 // straight to the others in the room, peer to peer, while everyone watches: nobody waits for
 // an upload. Each viewer's <video> asks for the bytes it needs as it would from a web server;
 // a service worker (public/stream-sw.js) hands those requests to this page, which fetches them
@@ -11,7 +13,7 @@ import { nameType } from './uploads';
 import { BLOCK, createRangeReader } from './rangeReader';
 
 const PIECE = 16 * 1024 - 4; // Include the request header in the 16 KiB message budget.
-const STALL_MS = 8000;
+const STALL_MS = 6000;
 
 type Signal = {
   from: string;
@@ -34,6 +36,9 @@ type Upstream = Link & {
   close(): void;
 };
 type Stream = {
+  id: string;
+  directRetryAt: number;
+  lastByte: number;
   url: string;
   size: number;
   type: string;
@@ -261,28 +266,25 @@ function readBlock(
   const started = Date.now();
   let stalledOut: ReturnType<typeof setTimeout> | undefined;
   let received = start;
-  let stall: ReturnType<typeof setTimeout> | undefined,
-    stop = () => {};
+  let stop = () => {};
   // Nothing for a while: the sharer's device is asleep or out of reach. It carries on if it
   // comes back.
   const watch = () => {
-    clearTimeout(stall);
     clearTimeout(stalledOut);
     // A queued block can wait behind another block on a slow link. Only reconnect when
     // the entire connection stops delivering data, not while another request progresses.
     const quietFor = () => Date.now() - Math.max(started, link.lastActivity);
     stalledOut = setTimeout(() => {
-      if (quietFor() >= 20_000) link.close();
-      else watch();
-    }, 20_000);
-    stall = setTimeout(() => {
-      if (quietFor() >= STALL_MS) setWaiting(stream, true);
+      if (quietFor() < STALL_MS) return watch();
+      stream.directRetryAt = Date.now() + 15000;
+      link.close();
     }, STALL_MS);
   };
   const done = new Promise<void>((resolve, reject) => {
     link.reads.set(id, {
       piece(bytes) {
         watch();
+        stream.lastByte = Date.now();
         setWaiting(stream, false);
         received += bytes.byteLength;
         if (received > end) return link.close();
@@ -297,7 +299,6 @@ function readBlock(
       resolve();
     };
   }).finally(() => {
-    clearTimeout(stall);
     clearTimeout(stalledOut);
   });
   watch();
@@ -316,7 +317,30 @@ function readBlock(
 function readRange(stream: Stream, start: number, end: number) {
   const buffered = createRangeReader(start, end, async (from, to, piece, signal) => {
     try {
-      const link = await upstream(stream);
+      // Never let a slow ICE handshake hold up the whole range. Keep it
+      // alive in parallel so subsequent blocks can return to direct transfer.
+      let link: Upstream | undefined;
+      if (stream.link?.channel.readyState === 'open') link = stream.link;
+      else if (!stream.directRetryAt) {
+        link = await Promise.race([upstream(stream).catch(() => undefined), sleep(3500).then(() => undefined)]);
+        if (!link) stream.directRetryAt = Date.now() + 15000;
+      } else if (Date.now() >= stream.directRetryAt) {
+        // A retry must never pause a working relay.
+        stream.directRetryAt = Date.now() + 30000;
+        void upstream(stream).catch(() => {});
+      }
+      if (!link) {
+        for (let start = from; start < to && !signal.aborted; start += 65536) {
+          const length = Math.min(65536, to - start);
+          const bytes = await pullMedia({ kind: 'file', id: stream.id, start, length });
+          if (signal.aborted) return;
+          if (bytes.byteLength !== length) throw Error('Incomplete relay range');
+          stream.lastByte = Date.now();
+          setWaiting(stream, false);
+          piece(bytes);
+        }
+        return;
+      }
       if (signal.aborted) return;
       const block = readBlock(link, stream, from, to, piece);
       signal.addEventListener('abort', block.stop, { once: true });
@@ -326,7 +350,8 @@ function readRange(stream: Stream, start: number, end: number) {
         signal.removeEventListener('abort', block.stop);
       }
     } catch (error) {
-      if (!signal.aborted) setWaiting(stream, true);
+      if (!signal.aborted && !stream.stopped && Date.now() - stream.lastByte >= STALL_MS)
+        setWaiting(stream, true);
       throw error;
     }
   });
@@ -424,6 +449,7 @@ export async function watchFile(media: { id: string; url: string }, source: stri
   if (!file) throw new Error('Not a file played from a device.');
   await ready();
   const stream: Stream = {
+    id: media.id, directRetryAt: 0, lastByte: 0,
     url: media.url,
     size: file.size,
     type: nameType(file.name) || 'application/octet-stream',
@@ -459,6 +485,14 @@ const receive = (incoming: Signal) => {
     .catch(() => {});
 };
 /** Starts answering friends who want a file that's open on this device, and the reverse. */
+export function serveCurrentFile(id: string, url: string) {
+  return serveMedia('file', id, async ({ start, length }) => {
+    const file = chosenFile(url);
+    if (!file || start + length > file.size) throw Error();
+    return file.slice(start, start + length).arrayBuffer();
+  });
+}
+
 export function shareFiles() {
   socket.on('file:signal', receive);
   return () => {

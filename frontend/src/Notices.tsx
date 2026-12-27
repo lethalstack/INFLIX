@@ -1,5 +1,5 @@
 import { alertsMuted } from './Alerts';
-import { MessageCircle, MonitorUp, Phone, X } from 'lucide-react';
+import { DoorOpen, MessageCircle, MonitorUp, Phone, X } from 'lucide-react';
 
 export type Notice = {
   id: string;
@@ -59,7 +59,7 @@ export default function NoticeStack({
       {notices.map((notice) =>
         notice.kind === 'join' ? (
           <div key={notice.id} className="notice notice-join">
-            <strong>{notice.title}</strong> {notice.text}
+            <DoorOpen size={15} aria-hidden="true" /><strong>{notice.title}</strong> {notice.text}
           </div>
         ) : notice.kind === 'screen' ? (
           <div className="notice notice-screen" key={notice.id}>
@@ -81,7 +81,28 @@ export default function NoticeStack({
             </button>
           </div>
         ) : (
-          <div className={`notice notice-${notice.kind}`} key={notice.id}>
+          <div className={`notice notice-${notice.kind}`} key={notice.id}
+            onPointerDown={e => {
+              if (notice.kind !== 'chat' || !e.isPrimary || e.button !== 0) return;
+              const target = e.currentTarget;
+              const x = e.clientX;
+              const move = (event: PointerEvent) => {
+                if (event.pointerId !== e.pointerId) return;
+                target.style.translate = (event.clientX - x) + 'px';
+              };
+              const finish = (event: PointerEvent) => {
+                if (event.pointerId !== e.pointerId) return;
+                target.style.translate = '';
+                target.removeEventListener('pointermove', move);
+                target.removeEventListener('pointerup', finish);
+                target.removeEventListener('lostpointercapture', finish);
+                if (event.type === 'pointerup' && Math.abs(event.clientX - x) >= 48) dismiss(notice.id);
+              };
+              (e.target as Element).setPointerCapture(e.pointerId);
+              target.addEventListener('pointermove', move);
+              target.addEventListener('pointerup', finish, { once: true });
+              target.addEventListener('lostpointercapture', finish);
+            }}>
             <button
               className="notice-body"
               onClick={() => {

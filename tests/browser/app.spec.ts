@@ -2316,8 +2316,17 @@ test('mobile widths keep install, room controls, join notice and both media sour
   }
   const url = await createRoom(page);
   const guest = await browser.newPage();
+  await resize(1440);
   await joinRoom(guest, url, 'Light');
   await expect(page.locator('.notice-join')).toHaveText('Light joined');
+  await expect(page.locator('.notice-join svg')).toHaveCSS('color', 'rgb(255, 41, 72)');
+  await page.locator('.notice-join').evaluate(async el => { await Promise.all(el.getAnimations().map(a => a.finished)); });
+  const inset = await page.locator('.notice-join').evaluate(el => {
+    const pill = el.getBoundingClientRect();
+    const player = el.closest('.player-shell')!.getBoundingClientRect();
+    return [pill.top - player.top, player.right - pill.right];
+  });
+  for (const edge of inset) expect(edge).toBeCloseTo(15, 0);
   await guest.close();
   for (const width of widths) {
     await resize(width);
@@ -2351,7 +2360,22 @@ test('touch phone panels and unread badge fit across rotation and breakpoints', 
     await expect(badge).toHaveCSS('background-color', 'rgb(255, 52, 80)');
     await expect(badge).toHaveCSS('color', 'rgb(8, 8, 10)');
     await expect(badge).toHaveCSS('width', '16px');
+    const join = phone.locator('.notice-join');
+    await expect(join).toBeVisible();
+    await expect(join.locator('svg')).toHaveCSS('color', 'rgb(255, 41, 72)');
+    await expect(phone.locator('.player-shell .notice-join')).toHaveCount(0);
     await phone.screenshot({ path: test.info().outputPath('join.png'), animations: 'disabled' });
+    const popup = phone.locator('.notice-chat');
+    const box = (await popup.boundingBox())!;
+    const pill = (await join.boundingBox())!;
+    expect(pill.y - box.y - box.height).toBeCloseTo(8, 0);
+    expect(pill.x + pill.width).toBeCloseTo(box.x + box.width, 0);
+    await phone.mouse.move(box.x + 150, box.y + 20);
+    await phone.mouse.down();
+    await phone.mouse.move(box.x + 50, box.y + 20, { steps: 5 });
+    await phone.mouse.up();
+    await expect(popup).toHaveCount(0, {timeout: 1000});
+    await expect(badge).toHaveText('1');
     for (const name of ['People', 'Queue', 'Video', 'Chat']) {
       await phone.locator(`.room-dock [title="${name}"]`).tap();
       await expect(phone.locator('.room-drawer.open')).toBeVisible();

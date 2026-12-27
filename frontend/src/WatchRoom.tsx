@@ -465,6 +465,14 @@ export default function WatchRoom({
     noticeTimers.current.delete(id);
     setNotices((shown) => shown.filter((n) => n.id !== id));
   }, []);
+  const [compactNotices, setCompactNotices] = useState(() => matchMedia('(max-width: 1023.98px)').matches);
+  useEffect(() => {
+    const layout = matchMedia('(max-width: 1023.98px)');
+    const update = () => setCompactNotices(layout.matches);
+    layout.addEventListener('change', update);
+    return () => layout.removeEventListener('change', update);
+  }, []);
+  const arrivals = !compactNotices && <NoticeStack notices={roomNotices.filter(n => n.kind === 'join')} dismiss={dismiss} />;
   const pushNotice = useCallback(
     (notice: Notice, ms: number) => {
       setNotices((shown) => [...shown.filter((n) => n.id !== notice.id), notice].slice(-3));
@@ -525,6 +533,7 @@ export default function WatchRoom({
   useEffect(() => {
     for (const person of room.participants) {
       if (person.id === identity.id || previousMembers.current.has(person.id) || !person.online) continue;
+      chime('join');
       pushNotice({ id: 'join-' + person.id, kind: 'join', title: person.name, text: 'joined' }, 3800);
     }
     previousMembers.current = new Set(room.participants.map(p => p.id));
@@ -1305,10 +1314,11 @@ useEffect(() => {
           {room.participants.map((person) => tile(person))}
         </div>
         {screen.owner ? (
-          <ScreenStage key={screen.owner.screenId} owner={screen.owner} people={room.participants}
+          <ScreenStage arrivals={arrivals} key={screen.owner.screenId} owner={screen.owner} people={room.participants}
             local={screen.owner.id === identity.id ? screen.stream : undefined}
             stop={screen.canStop ? screen.toggle : undefined} />
         ) : <Player
+          arrivals={arrivals}
           connected={connected}
           room={room}
           meId={identity.id}
@@ -1837,7 +1847,7 @@ useEffect(() => {
           )}
         </div>
       </nav>
-      {!fullscreen && <NoticeStack notices={roomNotices} dismiss={dismiss} />}
+      {!fullscreen && <NoticeStack notices={compactNotices ? roomNotices : roomNotices.filter(n => n.kind !== 'join')} dismiss={dismiss} />}
       {modal === 'media' && (
         <Modal
           title="What’s the mood tonight?"
