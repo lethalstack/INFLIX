@@ -12,6 +12,7 @@ COPY package*.json ./
 RUN npm ci --omit=dev
 COPY --from=build /app/dist ./dist
 COPY backend ./backend
+COPY shared ./shared
 USER node
 EXPOSE 3001
 CMD ["node", "backend/src/index.js"]

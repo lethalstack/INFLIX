@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod/v3';
-import emojis from './reactions.json' with { type: 'json' };
+import emojis from '../../shared/reactions.json' with { type: 'json' };
 
 // Some keyboards omit the emoji presentation selector, especially on hearts.
 const key = (emoji) => emoji.replaceAll('\uFE0F', '');

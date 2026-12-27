@@ -86,19 +86,28 @@
 }
 
 .world-tab-icon { position: relative; display: grid; }
-.world-unread {
-  display: grid;
+small.world-unread, .ws small.world-unread, .watch-app .dock-badge, .watch-app .drawer-tabs > button small {
+  display: inline-grid;
   place-items: center;
-  min-width: 15px;
-  height: 15px;
-  padding: 0 4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 2px;
+  box-sizing: border-box;
   border-radius: 99px;
-  background: var(--rm-red, #f01835);
-  color: white;
-  font-size: 10px;
-  line-height: 1;
-  font-weight: 600;
+  background: #ff3450;
+  color: #08080a;
+  font: 800 10px/1 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  box-shadow: 0 0 0 1.5px #111217;
   pointer-events: none;
+}
+.ws .ws-filters .ws-scope button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+  padding-inline: clamp(5px, 2vw, 13px);
 }
 .world-button .world-unread, .world-tab-icon .world-unread {
   position: absolute;

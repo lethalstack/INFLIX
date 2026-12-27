@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createHash, randomUUID } from 'node:crypto';
-import { ensureAuthSchema, getAuthDb, closeAuthDb } from '../backend/src/auth/db.js';
+import { ensureAuthSchema, getAuthDb, closeAuthDb } from '../backend/src/database/db.js';
 import { registerPush, deliverBatch, scheduleReminders, queueRoom } from '../backend/src/push.js';
 import { worldAction } from '../backend/src/world/service.js';
 

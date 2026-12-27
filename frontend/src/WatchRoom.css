@@ -503,6 +503,7 @@
 }
 
 .watch-app .notice-chat .notice-text {
+  flex: 1;
   flex-direction: row;
   align-items: baseline;
   gap: 8px;
@@ -1124,11 +1125,17 @@
   background: rgb(36 36 40 / 0.9);
   transform: translate(-50%, -50%) scale(1.05);
 }
+/* Keep the browser's native overlay out of the custom controls on phones. */
+.player-screen > video::-webkit-media-controls-overlay-play-button,
+.player-screen > video::-webkit-media-controls-start-playback-button {
+  display: none !important;
+}
+.player-screen .center-play:disabled { opacity: 1; }
 /* Keep the iframe's play glyph from showing through the room control. */
-.center-play-youtube {
+.center-play-embed {
   background: #211f20;
 }
-.center-play-youtube:hover:not(:disabled) {
+.center-play-embed:hover:not(:disabled) {
   background: #303034;
 }
 .autoplay-prompt {
@@ -2172,7 +2179,7 @@
   width: calc(30 * var(--u));
   height: calc(30 * var(--u));
   border-radius: 50%;
-  color: var(--faint);
+  color: var(--rm-danger-text);
   opacity: 0;
   transition:
     opacity var(--t-base) var(--rm-ease),
@@ -3683,7 +3690,7 @@ html body .account-dialog input:-webkit-autofill:focus {
 .watch-app .notice-screen .notice-text { flex: 1; }
 .watch-app .notice-screen .notice-action { min-height: 34px; padding: 0 10px; border-radius: 999px; }
 .watch-app .notice-screen .notice-icon { width: 20px; background: transparent; }
-.watch-app .notice-screen .notice-action:not(.primary) { color: var(--ink); background: var(--rm-fill-hover); }
+.watch-app .notice-screen .notice-action:not(.primary) { color: var(--rm-danger-text); background: var(--danger-tint); }
 
 .shared-screen:fullscreen { width: 100%; height: 100%; background: black; }
 .screen-presenter {
@@ -3837,4 +3844,32 @@ html body .account-dialog input:-webkit-autofill:focus {
 @media (max-width:740px), (pointer:coarse) {
   .player-shell .center-play {width:44px;height:44px}
   .player-shell .center-play svg {width:17px;height:17px}
+}
+
+.watch-app .notice-join {
+  align-self: flex-end;
+  max-width: 100%;
+  padding: 8px 14px;
+  border-radius: 99px;
+  background: rgb(19 20 25 / 90%);
+  backdrop-filter: blur(12px);
+  border: 1px solid #ffffff1f;
+  font-size: 12px;
+  color: #c8c9d0;
+  pointer-events: none;
+}
+.watch-app .notice-join::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ff3450;
+  margin-right: 3px;
+}
+.notice-join strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: white;
 }

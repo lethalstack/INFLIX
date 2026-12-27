@@ -1,7 +1,7 @@
 import { pushKey, registerPush, startPush, wakePush } from '../push.js';
 import { streamWorld, notifyWorld } from './live.js';
 import { lookupPosters } from './posters.js';
-import { ensureAuthSchema } from '../auth/db.js';
+import { ensureAuthSchema } from '../database/db.js';
 import { readSessionCookie } from '../auth/cookies.js';
 import { getSession } from '../auth/services/sessions.js';
 import { consumeRateLimit } from '../auth/services/rateLimit.js';

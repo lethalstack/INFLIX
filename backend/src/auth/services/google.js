@@ -1,5 +1,5 @@
 import { OAuth2Client } from 'google-auth-library';
-import { getAuthDb, ensureAuthSchema } from '../db.js';
+import { getAuthDb, ensureAuthSchema } from '../../database/db.js';
 import { createSession, getSession } from './sessions.js';
 import { generateId } from './security.js';
 

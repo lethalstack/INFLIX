@@ -168,9 +168,9 @@ export function useAlerts(
   notify: (message: string) => void,
 ) {
   const [revision, refresh] = useState(0);
-  const [badge, setBadge] = useState({ account: '', count: 0 });
+  const [badge, setBadge] = useState({ account: '', count: 0, incoming: 0, outgoing: 0 });
   const previous = useRef({ account: '', count: 0 });
-  useWorldUpdates(account, 'Connections', refresh);
+  useWorldUpdates(account, 'Badges', refresh);
   useEffect(() => {
     if (!account) return;
     const ping = () => {
@@ -242,7 +242,7 @@ export function useAlerts(
   useEffect(() => {
     if (!account) {
       previous.current = { account: '', count: 0 };
-      setBadge(previous.current);
+      setBadge({ ...previous.current, incoming: 0, outgoing: 0 });
       return;
     }
     const controller = new AbortController();
@@ -264,7 +264,7 @@ export function useAlerts(
           notify('💬 New message in INFLIX World · Connections');
         }
         previous.current = { account, count: data.unread };
-        setBadge(previous.current);
+        setBadge({ ...previous.current, incoming: data.incoming ?? 0, outgoing: data.outgoing ?? 0 });
         if (data.expiry)
           timer = window.setTimeout(
             () => refresh((n) => n + 1),
@@ -277,5 +277,5 @@ export function useAlerts(
       clearTimeout(timer);
     };
   }, [account, revision]);
-  return badge.account === account ? badge.count : 0;
+  return badge.account === account ? badge : { count: 0, incoming: 0, outgoing: 0 };
 }

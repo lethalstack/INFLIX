@@ -23,4 +23,9 @@ coverage/
 
 # macOS
 .DS_Store
-.vercel
+
+# Machine-specific development server overrides
+/vite.*.local.config.ts
+
+# Local development database and SQLite sidecars
+/inflix-dev.db*

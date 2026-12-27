@@ -9,7 +9,7 @@ export default function WorldButton({
   onClick,
   ref,
 }: {
-  unread: number;
+  unread: import('./UnreadBadge').WorldCounts;
   open: boolean;
   onClick: () => void;
   ref: Ref<HTMLButtonElement>;
@@ -20,13 +20,13 @@ export default function WorldButton({
       ref={ref}
       type="button"
       aria-label="INFLIX World"
-      aria-description={unread ? `${unread} unread messages` : undefined}
+      aria-description={unread.count || unread.incoming ? `${unread.count} unread messages, ${unread.incoming} incoming requests` : undefined}
       title={open ? 'Close World' : 'INFLIX World'}
       aria-pressed={open}
       onClick={onClick}
     >
       <UserRoundSearch aria-hidden="true" strokeWidth={1.9} />
-      <UnreadBadge count={unread} />
+      <UnreadBadge count={unread.count + unread.incoming} />
     </button>
   );
 }

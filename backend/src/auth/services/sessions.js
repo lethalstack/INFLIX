@@ -1,4 +1,4 @@
-import { ensureAuthSchema, getAuthDb } from '../db.js';
+import { ensureAuthSchema, getAuthDb } from '../../database/db.js';
 import {
   generateId,
   generateSessionToken,

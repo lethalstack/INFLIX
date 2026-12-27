@@ -155,7 +155,7 @@ export default function WatchRoom({
   onLeave,
   notify,
 }: {
-  worldUnread: number;
+  worldUnread: import('./world/UnreadBadge').WorldCounts;
   room: Room;
   identity: Identity;
   connected: boolean;
@@ -520,6 +520,15 @@ export default function WatchRoom({
       );
     }
   }, [room.messages, identity.id, pushNotice, openChat]);
+  // Retained participants can reconnect without appearing as new arrivals.
+  const previousMembers = useRef(new Set(room.participants.map(p => p.id)));
+  useEffect(() => {
+    for (const person of room.participants) {
+      if (person.id === identity.id || previousMembers.current.has(person.id) || !person.online) continue;
+      pushNotice({ id: 'join-' + person.id, kind: 'join', title: person.name, text: 'joined' }, 3800);
+    }
+    previousMembers.current = new Set(room.participants.map(p => p.id));
+  }, [room.participants, identity.id, pushNotice]);
   const callerIds = room.participants
     .filter((p) => p.inCall && p.online && p.id !== identity.id)
     .map((p) => p.id)
@@ -564,7 +573,21 @@ export default function WatchRoom({
     setModal(null);
     setFormError('');
   }, []);
-  const online = room.participants.filter((p) => p.online).length;
+  // Use the snapshot clock so a viewer with a skewed device clock sees the same grace period.
+  const clockDelta = useMemo(() => room.serverTime - Date.now(), [room.serverTime]);
+  const [, refreshPresence] = useState(0);
+  const presenceNow = Date.now() + clockDelta;
+  const nextExpiry = Math.min(...room.participants.map(p =>
+    !p.online && p.watchingUntil && p.watchingUntil > presenceNow ? p.watchingUntil : Infinity));
+  useEffect(() => {
+    if (!Number.isFinite(nextExpiry)) return;
+    const timer = window.setTimeout(() => refreshPresence(n => n + 1),
+      Math.max(0, nextExpiry - clockDelta - Date.now()) + 10);
+    return () => window.clearTimeout(timer);
+  }, [nextExpiry, clockDelta]);
+  const appearsOnline = (p: Room['participants'][number]) =>
+    p.online || (p.watchingUntil ?? 0) > presenceNow;
+  const online = room.participants.filter(appearsOnline).length;
   useLayoutEffect(() => {
     const list = chatList.current;
     if (!chatVisible || !list) return;
@@ -960,12 +983,14 @@ useEffect(() => {
   const tile = (person: (typeof room.participants)[number], silent = false) => (
     <PersonTile
       key={person.id}
-      person={person}
+      person={!person.online && appearsOnline(person)
+        ? { ...person, online: true, inCall: false, mic: false, camera: false }
+        : person}
       me={person.id === identity.id}
       host={person.id === room.hostId}
       stream={person.id === identity.id ? call.localStream : call.streams[person.id]}
       speakers={speakers}
-      failed={call.failedPeers.includes(person.id)}
+      failed={person.online && call.failedPeers.includes(person.id)}
       silent={silent}
       focused={silent && focused?.id === person.id}
       onFocusTile={silent && participants.size > 1 ? () => toggleTile(person.id) : undefined}
@@ -1384,7 +1409,7 @@ useEffect(() => {
                   <tab.icon size={15} />
                   {tab.label}
                   {tab.id === 'chat' && unread > 0 && (
-                    <small aria-label={`${unread} unread`}>{unread}</small>
+                    <small aria-label={`${unread} unread`}>{unread > 99 ? '99+' : unread}</small>
                   )}
                 </button>
               ))}
@@ -1635,7 +1660,7 @@ useEffect(() => {
                 <div className="participant-row" key={person.id}>
                   <span className={`message-avatar ${colorFor(person.name)}`}>
                     <ProfilePhoto name={person.name} url={person.avatarUrl} />
-                    <i className={person.online ? 'online' : ''} />
+                    <i className={appearsOnline(person) ? 'online' : ''} />
                   </span>
                   <div className="participant-name">
                     <strong>
@@ -1643,7 +1668,7 @@ useEffect(() => {
                       {person.id === identity.id && <small>(you)</small>}
                     </strong>
                     <span>
-                      {!person.online ? 'Reconnecting…' : person.id === room.hostId ? (
+                      {!appearsOnline(person) ? 'Reconnecting…' : person.id === room.hostId ? (
                         <>
                           <Crown size={11} />
                           Room host
@@ -1753,7 +1778,7 @@ useEffect(() => {
               <span>{p.label}</span>
               {p.id === 'chat' && unread > 0 && (
                 <small className="dock-badge" aria-label={`${unread} unread`}>
-                  {unread > 9 ? '9+' : unread}
+                  {unread > 99 ? '99+' : unread}
                 </small>
               )}
             </button>
@@ -1837,6 +1862,7 @@ useEffect(() => {
             <button
               className={mediaTab === 'local' ? 'active' : ''}
               role="tab"
+              aria-label="Play without uploading"
               aria-selected={mediaTab === 'local'}
               onClick={() => {
                 setMediaTab('local');
@@ -1845,7 +1871,8 @@ useEffect(() => {
               }}
             >
               <Film size={15} />
-              Play without uploading
+              <span className="media-full-label">Play without uploading</span>
+              <span className="media-short-label">Local file</span>
             </button>
           </div>
 

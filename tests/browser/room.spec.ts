@@ -738,3 +738,47 @@ test.describe('fullscreen phone controls', () => {
     });
   }
 });
+
+test('screen sharing recovers automatically after a failed first offer', async ({ page, browser }) => {
+  await fakeShare(page);
+  await enter(page, 'Host');
+  const phone = await browser.newPage({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true });
+  try {
+    await enter(phone, 'Viewer', page.url());
+    await phone.evaluate(() => {
+      const original = RTCPeerConnection.prototype.setRemoteDescription;
+      RTCPeerConnection.prototype.setRemoteDescription = function (description) {
+        if (description.type === 'offer') {
+          RTCPeerConnection.prototype.setRemoteDescription = original;
+          document.body.dataset.offerDropped = 'yes';
+          return Promise.reject(new Error('Simulated interrupted offer'));
+        }
+        return original.call(this, description);
+      };
+    });
+    await page.getByRole('button', { name: 'Share screen', exact: true }).click();
+    await expect(phone.locator('body')).toHaveAttribute('data-offer-dropped', 'yes');
+    await expect(phone.locator('.shared-screen video')).toHaveJSProperty('videoWidth', 640);
+    await expectSharedPixels(phone);
+  } finally {
+    await phone.close();
+  }
+});
+
+test('a busy room records an absent guest after only the host reconnects', async ({ page, browser }) => {
+  test.skip(!process.env.inflix_DROP_URL, 'needs a server that can drop all sockets');
+  const guest = await browser.newPage();
+  try {
+    await enter(page, 'Host');
+    await enter(guest, 'Away', page.url());
+    await expect(page.getByText('2 online', { exact: true })).toBeVisible();
+    await fetch(`${process.env.inflix_DROP_URL}?busyMs=4000`, { method: 'POST' });
+    await guest.close();
+    await expect(page.getByText('1 online', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByRole('button', { name: 'Room settings' })).toBeEnabled();
+    await page.locator('.room-dock').getByRole('button', { name: /People/ }).click();
+    await expect(page.locator('.participant-row').filter({ hasText: 'Away' })).toContainText('Reconnecting');
+  } finally {
+    await guest.close();
+  }
+});

@@ -11,10 +11,6 @@ function cookieOptions({ secure = false } = {}) {
   ].join('; ');
 }
 
-export function getSessionCookieName() {
-  return COOKIE_NAME;
-}
-
 export function createSessionCookie(token, { secure = false } = {}) {
   if (
     typeof token !== 'string' ||

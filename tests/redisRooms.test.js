@@ -1,4 +1,4 @@
-import emojis from '../backend/src/reactions.json' with { type: 'json' };
+import emojis from '../shared/reactions.json' with { type: 'json' };
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -268,17 +268,24 @@ test('Redis rooms stay open while anyone is in them, and while something is play
     const original = await client(), guest = await client();
     const owner = identity('Asha');
     const { room } = await emit(original, 'room:create', { identity: owner, name: 'One' });
+    assert.equal((await emit(original, 'room:background', true)).ok, true);
+    // Hold the room longer than the regular two-second lock budget.
+    await service.redis.set('inflix:lock:' + room.code, 'busy', 'PX', 2300);
     original.disconnect();
     // Simulate nine minutes in Recent Apps with no playback or other participants.
     const key = 'inflix:room:' + room.code;
     let saved;
-    for (let attempt = 0; attempt < 100; attempt++) {
+    for (let attempt = 0; attempt < 500; attempt++) {
       saved = JSON.parse(await service.redis.get(key));
       if (saved.people[owner.id].offlineSince) break;
       await new Promise(resolve => setTimeout(resolve, 10));
     }
     assert.ok(saved.people[owner.id].offlineSince);
-    saved.people[owner.id].offlineSince -= 9 * 60_000;
+    const absent = saved.people[owner.id];
+    assert.equal(absent.online, false);
+    assert.ok(Math.abs(absent.watchingUntil - absent.offlineSince - 120000) < 100);
+    absent.watchingUntil -= 9 * 60_000;
+    absent.offlineSince -= 9 * 60_000;
     await service.redis.set(key, JSON.stringify(saved), 'EX', 3600);
     assert.equal(
       (await emit(guest, 'room:join', { code: room.code, identity: identity('Bina') })).ok,

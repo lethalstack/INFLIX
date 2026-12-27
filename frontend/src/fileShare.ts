@@ -1,3 +1,4 @@
+import { mediaConfiguration, publishDescription } from './rtcConfig';
 // A file "played without uploading" never goes to a server. The device it's on streams it
 // straight to the others in the room, peer to peer, while everyone watches: nobody waits for
 // an upload. Each viewer's <video> asks for the bytes it needs as it would from a web server;
@@ -46,14 +47,6 @@ type Stream = {
 };
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-let ice: Promise<RTCConfiguration> | undefined;
-const configuration = () =>
-  (ice ??= fetch('/api/ice')
-    .then((response) => response.json() as Promise<RTCConfiguration>)
-    .catch(() => {
-      ice = undefined;
-      return { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
-    }));
 const signal = (link: Link, role: Signal['role'], data: Partial<Signal>) =>
   request('file:signal', { to: link.peer, link: link.id, role, ...data });
 
@@ -81,7 +74,7 @@ const drained = (channel: RTCDataChannel) =>
   });
 function serve(link: Link, channel: RTCDataChannel) {
   channel.binaryType = 'arraybuffer';
-  channel.bufferedAmountLowThreshold = BLOCK;
+  channel.bufferedAmountLowThreshold = BLOCK / 4;
   const active = new Set<number>();
   const send = async ({ id, url, start, end }: BlockRequest) => {
     const file = chosenFile(url);
@@ -96,7 +89,7 @@ function serve(link: Link, channel: RTCDataChannel) {
         while (
           channel.readyState === 'open' &&
           active.has(id) &&
-          channel.bufferedAmount > 2 * BLOCK
+          channel.bufferedAmount > BLOCK
         )
           await drained(channel);
         if (!active.has(id) || channel.readyState !== 'open') break;
@@ -128,13 +121,9 @@ async function fromViewer({ from, link: id, description, candidate }: Signal) {
     if (description?.type !== 'offer') return;
     // Each viewer keeps one connection to us: a new one replaces the last.
     for (const old of [...viewers.values()]) if (old.peer === from) dropViewer(old);
-    const created: Link = { id, peer: from, pc: new RTCPeerConnection(await configuration()) };
+    const created: Link = { id, peer: from, pc: new RTCPeerConnection(await mediaConfiguration()) };
     link = created;
     viewers.set(id, created);
-    created.pc.onicecandidate = (event) => {
-      if (event.candidate)
-        signal(created, 'source', { candidate: event.candidate.toJSON() }).catch(() => {});
-    };
     created.pc.onconnectionstatechange = () => {
       if (created.pc.connectionState === 'failed') dropViewer(created);
     };
@@ -142,17 +131,18 @@ async function fromViewer({ from, link: id, description, candidate }: Signal) {
   }
   if (description) {
     await link.pc.setRemoteDescription(description);
-    await link.pc.setLocalDescription();
-    if (link.pc.localDescription)
-      await signal(link, 'source', { description: link.pc.localDescription.toJSON() });
+    await publishDescription(link.pc, data => signal(link!, 'source', data));
   } else if (candidate) await link.pc.addIceCandidate(candidate);
 }
 
 // ── Everyone watching it ──────────────────────────────────────────────────────────────────
 
 const upstreams = new Map<string, Upstream>();
-async function connect(peer: string): Promise<Upstream> {
-  const pc = new RTCPeerConnection(await configuration());
+async function connect(stream: Stream): Promise<Upstream> {
+  const peer = stream.source;
+  const options = await mediaConfiguration();
+  if (stream.stopped) throw new Error('No longer watching.');
+  const pc = new RTCPeerConnection(options);
   const channel = pc.createDataChannel('file');
   channel.binaryType = 'arraybuffer';
   const id = crypto.randomUUID(),
@@ -187,6 +177,7 @@ async function connect(peer: string): Promise<Upstream> {
     close,
     lastActivity: Date.now(),
   };
+  stream.link = link;
   upstreams.set(id, link);
   channel.onclose = () => link.close();
   pc.onconnectionstatechange = () => {
@@ -195,10 +186,6 @@ async function connect(peer: string): Promise<Upstream> {
     // Brief Wi-Fi/mobile handovers can recover without discarding buffered transfers.
     else if (pc.connectionState === 'disconnected')
       disconnected = setTimeout(() => link.close(), STALL_MS);
-  };
-  pc.onicecandidate = (event) => {
-    if (event.candidate)
-      signal(link, 'viewer', { candidate: event.candidate.toJSON() }).catch(() => {});
   };
   channel.onmessage = ({ data }) => {
     link.lastActivity = Date.now();
@@ -210,8 +197,7 @@ async function connect(peer: string): Promise<Upstream> {
     read?.end(!!message.failed);
   };
   try {
-    await pc.setLocalDescription();
-    await signal(link, 'viewer', { description: pc.localDescription!.toJSON() });
+    await publishDescription(pc, data => signal(link, 'viewer', data));
   } catch (error) {
     link.close();
     throw error;
@@ -248,8 +234,9 @@ export function onStreamChange(listener: () => void) {
 }
 // The stream's connection to the sharer, made when first needed and again whenever it's lost.
 function upstream(stream: Stream) {
+  if (stream.connecting) return stream.connecting;
   if (stream.link && upstreams.has(stream.link.id)) return Promise.resolve(stream.link);
-  return (stream.connecting ??= connect(stream.source)
+  return (stream.connecting ??= connect(stream)
     .then(async (link) => {
       await link.opened;
       if (stream.stopped) {

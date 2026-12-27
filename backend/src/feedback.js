@@ -1,6 +1,6 @@
 
 import { randomUUID } from 'node:crypto';
-import { getAuthDb, ensureAuthSchema } from './auth/db.js';
+import { getAuthDb, ensureAuthSchema } from './database/db.js';
 import { sendFeedbackEmail } from './auth/services/email.js';
 
 const RATE_LIMIT = 5;

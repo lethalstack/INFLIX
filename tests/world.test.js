@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { ensureAuthSchema, getAuthDb, closeAuthDb } from '../backend/src/auth/db.js';
+import { ensureAuthSchema, getAuthDb, closeAuthDb } from '../backend/src/database/db.js';
 import { worldAction, cleanWorld } from '../backend/src/world/service.js';
 process.env.TURSO_DATABASE_URL = 'file:' + mkdtempSync(tmpdir() + '/world-') + '/test.db';
 process.env.TURSO_AUTH_TOKEN = 'test';

@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import emojis from '../../backend/src/reactions.json';
+import emojis from '../../shared/reactions.json';
 import { socket } from './lib';
 
 export const quickReactions = emojis.slice(0, 6);

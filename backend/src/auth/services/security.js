@@ -1,5 +1,4 @@
 import {
-  createHash,
   createHmac,
   randomBytes,
   randomInt,
@@ -29,10 +28,6 @@ export function generateSessionToken() {
 
 export function generateOtp() {
   return randomInt(0, 1_000_000).toString().padStart(6, '0');
-}
-
-export function generateRandomToken() {
-  return randomBytes(32).toString('base64url');
 }
 
 export function hashAuthToken(token) {
@@ -124,10 +119,4 @@ export function constantTimeEqual(a, b) {
   if (left.length !== right.length) return false;
 
   return timingSafeEqual(left, right);
-}
-
-export function hashValue(value) {
-  return createHash('sha256')
-    .update(value, 'utf8')
-    .digest('hex');
 }

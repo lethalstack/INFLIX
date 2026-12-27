@@ -237,6 +237,8 @@ test('local playback stays responsive during delayed network mutations', async (
       { timeout: 800, intervals: [25, 50, 100] },
     ).toBe(true);
 
+    await expect(page.locator('.center-play')).toHaveCount(1);
+    await expect(page.locator('.load-media')).toHaveCount(0);
     await expect.poll(() => delayedCommands).toBe(2);
     await expect.poll(() => forwardedCommands).toBe(2);
 
@@ -950,7 +952,7 @@ test('leaving during restoration does not reopen the room', async ({ page, brows
     await expect.poll(() => Boolean(heldAck)).toBe(true);
     await expect.poll(() => Boolean(replayState)).toBe(true);
     await expect(page.locator('.load-dialog')).toBeVisible();
-    await page.getByText('Minimize', {exact:true}).click();
+    await page.getByRole('button', { name: 'Minimize', exact: true }).click();
 
     await page.locator('.room-account-button').click();
 
@@ -1122,7 +1124,7 @@ test('mobile participant actions float over the list and reconnect stays compact
   await page.context().setOffline(true);
   await disconnect?.();
   await expect(page.locator('.load-dialog .load-screen')).toHaveCSS('background-color', 'rgb(0, 0, 0)');
-  await page.getByText('Minimize', {exact:true}).click();
+  await page.getByRole('button', { name: 'Minimize', exact: true }).click();
   const banner = page.locator('.load-compact');
   await expect(banner).toBeVisible();
   await expect(banner).toBeInViewport({ ratio: 1 });
@@ -1320,7 +1322,7 @@ test('every reaction produces one matching wave on desktop and phone', async ({ 
   const url = await createRoom(page);
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const viewers = [page, phone];
-  const emojis: string[] = JSON.parse(readFileSync('backend/src/reactions.json', 'utf8'));
+  const emojis: string[] = JSON.parse(readFileSync('shared/reactions.json', 'utf8'));
   try {
     await joinRoom(phone, url);
     for (const viewer of viewers) {
@@ -2222,5 +2224,149 @@ test('IZO thinking indicator follows pending replies in private and room chat', 
     await page.getByLabel('Stop generation').click();
     release!();
     await expect(indicator).toHaveCount(0);
+  }
+});
+
+test('a phone guest and desktop host alternate local files across a queue boundary', async ({ page, browser }) => {
+  const url = await createRoom(page);
+  const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  try {
+    await joinRoom(phone, url);
+    await page.locator('.room-dock').getByRole('button', { name: /People/ }).click();
+    await page.getByLabel('Manage Rahul').click();
+    await page.getByRole('button', { name: 'Let them add to queue' }).click();
+    const add = async (device: Page, button: string, name: string) => {
+      await device.getByRole('button', { name: button, exact: true }).click();
+      await device.getByRole('tab', { name: 'Play without uploading' }).click();
+      await device.getByLabel('Video or song').setInputFiles({
+        name, mimeType: 'video/mp4', buffer: mediaBytes,
+      });
+      await device.getByRole('button', { name: 'Add to our queue' }).click();
+    };
+    await add(phone, 'Dive IN', 'phone.mp4');
+    const video = (device: Page) => device.locator('.player-screen video');
+    await expect.poll(() => video(page).evaluate((el: HTMLVideoElement) =>
+      el.src.includes('/p2p/') && el.readyState >= 3)).toBe(true);
+    await page.locator('.room-dock').getByRole('button', { name: 'Queue', exact: true }).click();
+    await add(page, 'Add media', 'desktop.mp4');
+    await expect(page.locator('.queue-item')).toHaveCount(2);
+    await page.getByRole('button', { name: 'Play for everyone', exact: true }).last().click();
+    const playingRemote = (device: Page) => expect.poll(() =>
+      video(device).evaluate((el: HTMLVideoElement) => el.src.includes('/p2p/') &&
+        !el.paused && el.currentTime > 0.1 && el.videoWidth > 0)).toBe(true);
+    await playingRemote(page);
+    await playingRemote(phone);
+    await expect(page.locator('.queue-item.current strong')).toHaveText('desktop');
+  } finally {
+    await phone.close();
+  }
+});
+
+test('a backgrounded phone stays Watching during a short disconnect then shows reconnecting', async ({ page, browser }) => {
+  // Development mode can replace the initial connection during mounting.
+  let receivedGrace = false;
+  page.on('websocket', socket => {
+    if (socket.url().includes('socket.io')) socket.on('framereceived', frame => {
+      if (String(frame.payload).includes('watchingUntil')) receivedGrace = true;
+    });
+  });
+  const url = await createRoom(page);
+  const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  try {
+    await joinRoom(phone, url);
+    await page.locator('.room-dock').getByRole('button', { name: 'Video', exact: true }).click();
+    const tile = page.locator('.video-panel .person-tile').filter({ hasText: 'Rahul' });
+    await expect(tile).toContainText('Watching');
+    await phone.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { value: true });
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await phone.waitForTimeout(200);
+    await phone.close();
+    await expect.poll(() => receivedGrace).toBe(true);
+    await expect(tile).toContainText('Watching');
+    await expect(page.getByText('2 online', { exact: true })).toBeVisible();
+    // Advance the display clock without suspending the host's socket heartbeat.
+    await page.evaluate(() => {
+      const now = Date.now;
+      Date.now = () => now() + 121000;
+    });
+    await page.locator('.room-dock').getByRole('button', { name: /People/ }).click();
+    await expect(page.locator('.participant-row').getByText('Reconnecting…')).toBeVisible();
+  } finally {
+    await phone.close();
+  }
+});
+
+test('mobile widths keep install, room controls, join notice and both media sources in bounds', async ({ page, browser }) => {
+  test.setTimeout(90000);
+  const widths = [320, 360, 375, 390, 412, 430, 480, 540, 600, 640];
+  const resize = (width: number) => page.setViewportSize({ width, height: width < 360 ? 568 : 844 });
+  await resize(390);
+  await page.goto('/');
+  await page.evaluate(() => window.dispatchEvent(new Event('beforeinstallprompt')));
+  const banner = page.locator('.inflix-install-floating');
+  await expect(banner).toBeVisible({ timeout: 15000 });
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of widths) {
+    await resize(width);
+    await expect(banner).toBeInViewport({ ratio: 1 });
+    expect((await banner.boundingBox())!.height, String(width)).toBeLessThanOrEqual(86);
+  }
+  const url = await createRoom(page);
+  const guest = await browser.newPage();
+  await joinRoom(guest, url, 'Light');
+  await expect(page.locator('.notice-join')).toHaveText('Light joined');
+  await guest.close();
+  for (const width of widths) {
+    await resize(width);
+    await expect(page.locator('.room-dock')).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), String(width)).toBeLessThanOrEqual(width);
+  }
+  await page.getByRole('button', { name: 'Dive IN' }).click();
+  for (const name of ['Paste a link', 'Play without uploading']) {
+    await page.getByRole('tab', { name }).click();
+    for (const width of widths) {
+      await resize(width);
+      const modal = page.locator('.media-modal');
+      await expect(modal).toBeInViewport({ ratio: 0.99 });
+      expect(await modal.evaluate(el => el.scrollWidth - el.clientWidth), String(width)).toBeLessThanOrEqual(1);
+      expect(await modal.locator('.entry-tabs button').evaluateAll(tabs => tabs.every(t => t.scrollWidth <= t.clientWidth + 1))).toBe(true);
+    }
+  }
+});
+
+test('touch phone panels and unread badge fit across rotation and breakpoints', async ({ browser }) => {
+  const phone = await browser.newPage({ isMobile: true, hasTouch: true, viewport: { width: 430, height: 932 } });
+  const guest = await browser.newPage();
+  try {
+    const url = await createRoom(phone);
+    await joinRoom(guest, url);
+    await guest.locator('.room-dock [title="Chat"]').click();
+    await guest.getByLabel('Message your room').fill('Hi');
+    await guest.getByRole('button', { name: 'Send message', exact: true }).click();
+    const badge = phone.locator('.dock-badge');
+    await expect(badge).toHaveText('1');
+    await expect(badge).toHaveCSS('background-color', 'rgb(255, 52, 80)');
+    await expect(badge).toHaveCSS('color', 'rgb(8, 8, 10)');
+    await expect(badge).toHaveCSS('width', '16px');
+    await phone.screenshot({ path: test.info().outputPath('join.png'), animations: 'disabled' });
+    for (const name of ['People', 'Queue', 'Video', 'Chat']) {
+      await phone.locator(`.room-dock [title="${name}"]`).tap();
+      await expect(phone.locator('.room-drawer.open')).toBeVisible();
+      for (const [width, height] of [[320,568],[360,740],[393,852],[412,915],[480,960],[540,820],[640,880],[641,880],[744,1024],[915,412],[430,932]]) {
+        await phone.setViewportSize({ width, height });
+        for (const selector of ['.room-header', '.room-dock', '.room-drawer.open .drawer-card']) {
+          const element = phone.locator(selector);
+          await expect(element, name + ' ' + width + ' ' + selector).toBeInViewport({ratio: 0.97, timeout: 2000});
+          await expect.poll(() => element.evaluate(e => e.scrollWidth - e.clientWidth), {message: name + ' ' + width + ' ' + selector, timeout: 1500}).toBeLessThanOrEqual(1);
+        }
+      }
+    }
+    await expect(badge).toHaveCount(0);
+  } finally {
+    await guest.close();
+    await phone.close();
   }
 });

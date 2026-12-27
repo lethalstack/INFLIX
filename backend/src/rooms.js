@@ -1,5 +1,5 @@
 import { queueRoom } from './push.js';
-import recovery from './roomRecovery.json' with { type: 'json' };
+import recovery from '../../shared/roomRecovery.json' with { type: 'json' };
 import { prepareTheme, themeInfo, themeImage } from './roomTheme.js';
 import { roomReaction } from './reaction.js';
 import { queuePoster } from './queuePoster.js';
@@ -79,6 +79,26 @@ export const fileSignalSchema = z.object({
 // that record, so an old capture cannot be published by a new connection.
 function roomPeople(room) {
   return room.people instanceof Map ? [...room.people.values()] : Object.values(room.people);
+}
+
+// Only the current file's source or a controller can report completion. Compare
+// both the item and revision inside the room mutation, so a seek or second
+// report cannot skip the next clip. File durations are known only to clients.
+export function finishFile(room, actor, data) {
+  const { id, updatedAt, duration } = idSchema.extend({
+    updatedAt: z.number().finite(),
+    duration: z.number().positive().finite(),
+  }).parse(data);
+  const index = room.playlist.findIndex(item => item.id === id);
+  const item = room.playlist[index];
+  const now = Date.now();
+  if (room.currentId !== id || !item?.url.startsWith('local:') ||
+      room.playlist.length < 2 || screenOwner(room) || !room.playback.playing ||
+      updatedAt !== room.playback.updatedAt || positionAt(room.playback, now) + 0.25 < duration ||
+      (actor !== item.by && !permitted(room, actor, 'control'))) return false;
+  room.currentId = room.playlist[(index + 1) % room.playlist.length].id;
+  room.playback = { position: 0, playing: true, rate: 1, updatedAt: now };
+  return true;
 }
 
 export function screenOwner(room) {
@@ -524,6 +544,10 @@ export function attachRooms(
       }
       broadcast(room);
     });
+    event('file:ended', (data) => {
+      const room = current();
+      if (finishFile(room, socket.data.personId, data)) broadcast(room);
+    });
     event('media:select', (data) => {
       const room = current('control');
       if (screenOwner(room)) throw new Error('Stop sharing before changing the current video.');
@@ -632,6 +656,10 @@ export function attachRooms(
         throw new Error('That person isn’t here right now.');
       io.to(target.socketId).emit('file:signal', { from: socket.data.personId, ...signal });
     });
+    // Presentation hint only. A missing socket is still unavailable for calls and controls.
+    event('room:background', hidden => {
+      if (socket.data.code) socket.data.background = hidden === true;
+    });
     event('clock:ping', () => ({ serverTime: Date.now() }));
     socket.on('disconnect', () => {
       const room = rooms.get(socket.data.code),
@@ -641,6 +669,7 @@ export function attachRooms(
       delete person.screenId;
       delete person.screenPermission;
       person.online = false;
+      if (socket.data.background) person.watchingUntil = Date.now() + 120_000;
       person.timer = setTimeout(() => remove(room, person.id), graceMs);
       person.timer.unref();
       timers.add(person.timer);

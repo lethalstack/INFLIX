@@ -1,4 +1,5 @@
-import { Skeleton } from './Skeleton';
+import { MediaLoading } from './Loading';
+import { mediaConfiguration, publishDescription } from './rtcConfig';
 import ReactionLayer from './ReactionBurst';
 import { useEffect, useRef, useState } from 'react';
 import { Maximize, Minimize, RotateCw, Volume2, VolumeX } from 'lucide-react';
@@ -168,11 +169,7 @@ function connectScreen(
   let link = generateUUID();
   let timeout: number;
   let announce: number;
-  const config = fetch('/api/ice')
-    .then((r) => r.json() as Promise<RTCConfiguration>)
-    .catch(() => ({
-      iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
-    }));
+  const config = mediaConfiguration();
   const send = (to: string, key: string, data: Partial<Signal>) =>
     request('screen:signal', {
       to,
@@ -213,22 +210,17 @@ function connectScreen(
       const pc = new RTCPeerConnection(options);
       peer = { pc, link: signal.link, pending: [] };
       peers.set(from, peer);
-      pc.onicecandidate = ({ candidate }) => {
-        if (candidate)
-          void send(from, signal.link, { candidate: candidate.toJSON() }).catch(() => {});
-      };
       pc.onconnectionstatechange = () => {
         if (closed || peers.get(from)?.pc !== pc) return;
         if (pc.connectionState === 'failed') {
           pc.close();
           peers.delete(from);
-          if (!local) retry();
+          if (!local) fail();
         }
       };
       if (local) {
         local.getTracks().forEach((track) => pc.addTrack(track, local));
-        await pc.setLocalDescription(await pc.createOffer());
-        await send(from, signal.link, { description: pc.localDescription!.toJSON() });
+        await publishDescription(pc, data => send(from, signal.link, data));
         return;
       }
       const incoming = new MediaStream();
@@ -251,10 +243,9 @@ function connectScreen(
     if (description) {
       window.clearInterval(announce);
       await pc.setRemoteDescription(description);
-      for (const item of pending.splice(0)) await pc.addIceCandidate(item);
+      for (const item of pending.splice(0)) await pc.addIceCandidate(item).catch(() => {});
       if (!local) {
-        await pc.setLocalDescription(await pc.createAnswer());
-        await send(from, signal.link, { description: pc.localDescription!.toJSON() });
+        await publishDescription(pc, data => send(from, signal.link, data));
       }
     }
   }
@@ -271,6 +262,7 @@ function connectScreen(
         if (!people.some((p) => p.id === id && p.online)) {
           peer.pc.close();
           peers.delete(id);
+          if (!local) fail();
         }
       }
     },
@@ -353,6 +345,7 @@ export function ScreenStage({
     if (!local && rendered)
       hideTimer.current = window.setTimeout(() => setToolsHidden(true), 10000);
   }
+  const retries = useRef(0);
   const [failed, setFailed] = useState(false);
   const [rendered, setRendered] = useState(false);
   const [blocked, setBlocked] = useState(false);
@@ -451,6 +444,25 @@ export function ScreenStage({
     connection.current = session;
     return () => session.close();
   }, [owner.id, owner.screenId, local, attempt]);
+  useEffect(() => {
+    if (local || !failed || blocked) return;
+    const reconnect = () => {
+      if (document.hidden || !navigator.onLine) return;
+      retries.current++;
+      setStream(null);
+      setAttempt(n => n + 1);
+    };
+    const timer = retries.current < 2
+      ? window.setTimeout(reconnect, 1000 * (retries.current + 1))
+      : undefined;
+    window.addEventListener('online', reconnect);
+    document.addEventListener('visibilitychange', reconnect);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('online', reconnect);
+      document.removeEventListener('visibilitychange', reconnect);
+    };
+  }, [local, failed, blocked]);
   useEffect(() => connection.current?.prune(people), [people]);
   useEffect(() => {
     const el = video.current;
@@ -473,6 +485,7 @@ export function ScreenStage({
       window.clearTimeout(timer);
       setFailed(false);
       setBlocked(false);
+      retries.current = 0;
       setRendered(true);
     };
     el.muted = true;
@@ -543,7 +556,8 @@ export function ScreenStage({
           <span>Switch to the content you want everyone to see.</span>
         </div>
       )}
-      {!local && (!rendered || failed || blocked) && (
+      {!local && !rendered && !failed && !blocked && <MediaLoading message="Connecting to shared screen…" />}
+      {!local && (failed || blocked) && (
         <div className="screen-wait" role="status">
           {blocked ? (
             <button
@@ -556,17 +570,16 @@ export function ScreenStage({
             >
               Play shared screen
             </button>
-          ) : failed ? (
+          ) : (
             <button
               onClick={() => {
+                retries.current = 0;
                 setStream(null);
                 setAttempt((n) => n + 1);
               }}
             >
               Reconnect to shared screen
             </button>
-          ) : (
-            <Skeleton shape="media" message="Connecting to shared screen…" />
           )}
         </div>
       )}

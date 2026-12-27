@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
-import { ArrowUpRight, Play, X } from 'lucide-react';
+import { Play, X } from 'lucide-react';
 
 export function Brand({
   onClick,
@@ -107,13 +107,5 @@ export function Modal({
         {children}
       </div>
     </div>
-  );
-}
-export function ArrowLink({ children, onClick }: { children: ReactNode; onClick: () => void }) {
-  return (
-    <button className="text-link" onClick={onClick}>
-      {children}
-      <ArrowUpRight size={17} />
-    </button>
   );
 }

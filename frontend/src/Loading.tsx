@@ -1,5 +1,5 @@
 import { memo, useEffect, useState, type CSSProperties } from 'react';
-import { Sparkles, ScanSearch, Clapperboard, BrainCircuit, Orbit, AudioLines, Telescope, MessagesSquare } from 'lucide-react';
+import { Minimize2, Sparkles, ScanSearch, Clapperboard, BrainCircuit, Orbit, AudioLines, Telescope, MessagesSquare } from 'lucide-react';
 import { sequences } from './loadingIcons';
 
 const izoIcons = [Sparkles, ScanSearch, Clapperboard, BrainCircuit, Orbit, AudioLines, Telescope, MessagesSquare];
@@ -93,7 +93,17 @@ export function ConnectionScreen({ message }: { message: string }) {
       onCancel={() => minimize(true)}
     >
       <Loading mode="screen" message={message} />
-      <button onClick={() => minimize(true)}>Minimize</button>
+      <button aria-label="Minimize" onClick={() => minimize(true)}>
+        <Minimize2 size={17} strokeWidth={1.6} aria-hidden="true" />
+      </button>
     </dialog>
+  );
+}
+
+export function MediaLoading({ message }: { message: string }) {
+  return (
+    <span className="inflix-load load-button load-media" role="status" aria-label={message}>
+      <Reel />
+    </span>
   );
 }

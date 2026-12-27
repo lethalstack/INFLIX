@@ -1,7 +1,7 @@
 import webPush from 'web-push';
 import { createHash } from 'node:crypto';
 import { z } from 'zod/v3';
-import { ensureAuthSchema, getAuthDb } from './auth/db.js';
+import { ensureAuthSchema, getAuthDb } from './database/db.js';
 import { getClientAddress } from './auth/request.js';
 import { consumeRateLimit } from './auth/services/rateLimit.js';
 

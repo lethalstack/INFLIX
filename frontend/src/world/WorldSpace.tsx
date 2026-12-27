@@ -91,6 +91,7 @@ export type Snapshot = {
   messages?: Message[];
 };
 type Props = {
+  counts: import('./UnreadBadge').WorldCounts;
   cache: WorldCache;
   preview?: boolean;
   section: string;
@@ -342,7 +343,7 @@ export async function preloadWorld(account: string, section: string, cache: Worl
     /* The active page handles retries and errors. */
   }
 }
-export default function WorldSpace({ account, section, room, description, cache, preview }: Props) {
+export default function WorldSpace({ counts, account, section, room, description, cache, preview }: Props) {
   const [data, setData] = useState<Snapshot | undefined>(() => cache.get(section));
   const [error, setError] = useState('');
   const [offline, setOffline] = useState('');
@@ -796,7 +797,7 @@ export default function WorldSpace({ account, section, room, description, cache,
         <div className="ws-actions">
           {room && <button onClick={() => invite(partner)}>Start watching together</button>}
           <button
-            className="ws-remove"
+            className="ws-delete"
             onClick={() =>
               ask({
                 label: 'Remove connection',
@@ -840,20 +841,19 @@ export default function WorldSpace({ account, section, room, description, cache,
       )}
       {clearing && (
         <dialog
-          className="ws-confirm ws-clear"
+          className="ws-confirm ws-clear" data-danger="true"
           ref={(el) => {
             if (el && !el.open) el.showModal();
           }}
-          aria-label="Clear requests"
+          aria-label="Clear requests" aria-describedby="clear-request-info"
           onCancel={() => clearDialog(false)}
           onKeyDown={(e) => e.stopPropagation()}
         >
           <h3>Clear requests?</h3>
-          <p>
-            Hide these requests from your list only. Pending requests stay active. Connections and
-            chats are safe.
+          <p id="clear-request-info">
+            This only clears your list. Pending requests stay active. Chats and connections stay untouched.
           </p>
-          <div className="ws-actions">
+          <div className="ws-scope" role="group" aria-label="Requests to clear">
             {['incoming', 'outgoing', 'both'].map((option) => (
               <button
                 key={option}
@@ -867,7 +867,6 @@ export default function WorldSpace({ account, section, room, description, cache,
           <div className="ws-actions">
             <button onClick={() => clearDialog(false)}>Cancel</button>
             <button
-              className="ws-delete"
               onClick={() => {
                 clearDialog(false);
                 void act('clearRequests', '', { scope });
@@ -1213,19 +1212,24 @@ export default function WorldSpace({ account, section, room, description, cache,
 
             {section === 'Requests' && (
               <div className="ws-actions ws-filters">
+                <div className="ws-scope" role="group" aria-label="Request list">
+                  <button
+                    aria-pressed={!sent}
+                    aria-description={counts.incoming ? `${counts.incoming} pending` : undefined}
+                    onClick={() => switchRequests(false)}
+                  >
+                    Incoming <UnreadBadge count={counts.incoming} />
+                  </button>
+                  <button
+                    aria-pressed={sent}
+                    aria-description={counts.outgoing ? `${counts.outgoing} pending` : undefined}
+                    onClick={() => switchRequests(true)}
+                  >
+                    Outgoing <UnreadBadge count={counts.outgoing} />
+                  </button>
+                </div>
                 <button
-                  aria-pressed={!sent}
-                  onClick={() => switchRequests(false)}
-                >
-                  Incoming
-                </button>
-                <button
-                  aria-pressed={sent}
-                  onClick={() => switchRequests(true)}
-                >
-                  Outgoing
-                </button>
-                <button
+                  className="ws-delete"
                   disabled={busy}
                   onClick={() => {
                     chooseScope(sent ? 'outgoing' : 'incoming');
@@ -1259,14 +1263,14 @@ export default function WorldSpace({ account, section, room, description, cache,
                     ) : sent ? (
                       <>
                         <small>Pending</small>
-                        <button onClick={() => act('cancel', r.id)}>Cancel</button>
+                        <button className="ws-delete" onClick={() => act('cancel', r.id)}>Cancel</button>
                       </>
                     ) : (
                       <>
                         <button className="primary" onClick={() => act('accept', r.id)}>
                           Accept
                         </button>
-                        <button onClick={() => act('decline', r.id)}>Decline</button>
+                        <button className="ws-delete" onClick={() => act('decline', r.id)}>Decline</button>
                       </>
                     )}
                   </div>

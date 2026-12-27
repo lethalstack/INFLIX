@@ -47,7 +47,7 @@ const welcomeSections = [...sections.slice(1), sections[0]];
 
 type Section = (typeof sections)[number];
 type Props = {
-  unread: number;
+  unread: import('./UnreadBadge').WorldCounts;
   alertTarget?: { section: string };
   cache: WorldCache;
   roomCode: string;
@@ -279,14 +279,16 @@ export default function WorldPanel({
               key={item.name}
               type="button"
               aria-label={item.name}
-              aria-description={item.name === 'Connections' && unread ? `${unread} unread messages` : undefined}
+              aria-description={item.name === 'Connections' && unread.count ? `${unread.count} unread messages`
+                : item.name === 'Requests' && unread.incoming ? `${unread.incoming} incoming requests` : undefined}
               title={section ? item.name : undefined}
               aria-current={section === item ? 'page' : undefined}
               onClick={() => select(item)}
             >
               <div className="world-tab-icon">
                 <item.icon aria-hidden="true" strokeWidth={1.7} />
-                {item.name === 'Connections' && <UnreadBadge count={unread} />}
+                {item.name === 'Connections' && <UnreadBadge count={unread.count} />}
+                {item.name === 'Requests' && <UnreadBadge count={unread.incoming} />}
               </div>
               <span>{item.name}</span>
             </button>
@@ -318,6 +320,7 @@ export default function WorldPanel({
                 } as React.CSSProperties}
               >
                 <WorldSpace
+                  counts={unread}
                   cache={cache}
                   preview={item !== section}
                   section={item.name}

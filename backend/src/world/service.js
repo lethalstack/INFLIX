@@ -1,7 +1,7 @@
 import { queueWorld, queueOnline } from '../push.js';
 import { validPoster } from './posters.js';
 import { randomUUID } from 'node:crypto';
-import { getAuthDb } from '../auth/db.js';
+import { getAuthDb } from '../database/db.js';
 
 const regions = new Intl.DisplayNames(['en'], { type: 'region', fallback: 'none' });
 const day = 86400000;
@@ -61,7 +61,16 @@ export async function worldAction(user, input, clock = Date.now) {
           WHERE c.active=1 AND ? IN (c.a,c.b) AND m.sender<>? AND m.expires_at>?
           AND NOT EXISTS(SELECT 1 FROM world_reads r WHERE r.message=m.id)`, user, user, now);
         result.unread = unread.total;
-        result.expiry = unread.expiry;
+        const requests = await one(`SELECT count(CASE WHEN p.owner=? THEN 1 END) AS incoming,
+          count(CASE WHEN r.sender=? THEN 1 END) AS outgoing, min(p.expires_at) AS expiry
+          FROM world_requests r JOIN world_posts p ON p.id=r.post
+          WHERE (p.owner=? OR r.sender=?) AND r.status='Pending' AND p.closed=0 AND p.expires_at>?
+          AND NOT EXISTS (SELECT 1 FROM world_request_history_hidden h WHERE h.user=? AND h.request=r.id)`,
+          user, user, user, user, now, user);
+        result.incoming = requests.incoming;
+        result.outgoing = requests.outgoing;
+        result.expiry = unread.expiry && requests.expiry
+          ? Math.min(unread.expiry, requests.expiry) : unread.expiry ?? requests.expiry;
         result.thread = unread.thread;
         break;
       }

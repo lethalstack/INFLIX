@@ -1,4 +1,4 @@
-import recovery from '../../backend/src/roomRecovery.json';
+import recovery from '../../shared/roomRecovery.json';
 import { getIdentity, rememberIdentity } from './lib';
 import type { Identity } from './types';
 

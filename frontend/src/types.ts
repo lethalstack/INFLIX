@@ -5,6 +5,7 @@ export type Person = {
   id: string;
   name: string;
   online: boolean;
+  watchingUntil?: number;
   mic: boolean;
   camera: boolean;
   inCall: boolean;

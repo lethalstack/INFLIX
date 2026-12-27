@@ -92,8 +92,7 @@ export default function InstallPill({
         <div className="inflix-install-banner-copy">
           <h3>Bring movie night closer.</h3>
           <p>
-            Feel every moment together. Install INFLIX for a more immersive
-            experience.
+            <span className="install-summary">Feel every moment together.</span> <span className="install-detail">Install INFLIX for a more immersive experience.</span>
           </p>
         </div>
 

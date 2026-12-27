@@ -13,7 +13,7 @@ import {
   getAuthDb,
   ensureAuthSchema,
   closeAuthDb,
-} from './auth/db.js';
+} from './database/db.js';
 
 import { authHandler } from './auth/http.js';
 import { feedbackHandler } from './feedback.js';

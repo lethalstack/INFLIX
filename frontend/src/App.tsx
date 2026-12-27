@@ -555,6 +555,10 @@ export default function App() {
     const recover = (event: Event) => {
       const ticket = ++probe;
       if (disposed) return;
+      if (event.type === 'visibilitychange' && activeCode.current && socket.connected &&
+          (navigator.maxTouchPoints > 0 || isStandaloneApp())) {
+        socket.emit('room:background', document.hidden);
+      }
       if (document.visibilityState !== 'visible') {
         if (event.type === 'visibilitychange') background();
         return;

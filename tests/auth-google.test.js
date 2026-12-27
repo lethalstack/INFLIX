@@ -17,7 +17,7 @@ const { loginWithGoogle } = await import(
   '../backend/src/auth/services/google.js'
 );
 const { getAuthDb, ensureAuthSchema } = await import(
-  '../backend/src/auth/db.js'
+  '../backend/src/database/db.js'
 );
 const { OAuth2Client: GoogleClient } = await import('google-auth-library');
 

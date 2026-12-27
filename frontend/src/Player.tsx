@@ -1,4 +1,4 @@
-import { Skeleton } from './Skeleton';
+import { MediaLoading } from './Loading';
 import { useRoomBack } from './useRoomBack';
 import ReactionLayer from './ReactionBurst';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -265,37 +265,16 @@ export default function Player({
   const streamingRef = useRef(false);
   streamingRef.current = !!streamSrc;
   const appliedStreamTarget = useRef('');
+  const refillUntil = useRef(0);
   const unreachable = useSyncExternalStore(onStreamChange, () =>
     media ? streamWaiting(media.id) : false,
   );
   const away = !!streamSrc && unreachable;
   const needsFile = !!local && !localSource && (!sharerId || streamSrc === null || away || !!error);
-  const filePrompt = !local
-    ? null
-    : !sharerId && media?.by
-      ? {
-          title: 'Video disconnected',
-          text: 'Choose the same file again to continue.',
-        }
-      : away && sharer
-        ? {
-            title: `Waiting for ${sharer.name}’s device…`,
-            text: `“${local.name}” streams from ${sharer.name}’s device, which can’t be reached right now. It carries on by itself when they’re back. If you have the file too, choose it to play your own copy.`,
-          }
-        : away
-          ? {
-              title: 'The person sharing this has left.',
-              text: `“${local.name}” was streaming from their device. If you have the file too, choose it to keep watching.`,
-            }
-          : error
-            ? {
-                title: 'We couldn’t stream that one here.',
-                text: `If “${local.name}” is on this device too, choose it to play your own copy.`,
-              }
-            : {
-                title: 'This one plays from your own device.',
-                text: `Choose “${local.name}” on this device to watch along. Nothing is uploaded, and it stays in sync with everyone.`,
-              };
+  const filePrompt = local && {
+    title: away && sharer ? `Waiting for ${sharer.name}’s device…` : 'Video disconnected',
+    text: away && sharer ? 'Reconnecting. You can also choose the same file.' : 'Choose the same file again to continue.',
+  };
   const streamRetries = useRef(0);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [attempt, setAttempt] = useState(0);
@@ -310,6 +289,17 @@ export default function Player({
     if (local && room.playlist.length) endedRef.current();
   };
   endedRef.current = () => {
+    if (local && media && room.playlist.length > 1 && (advances || media.by === meId)) {
+      const el = videoRef.current;
+      if (!el || !Number.isFinite(el.duration) || el.duration - el.currentTime > 0.15 ||
+          !state.current.playing || pendingPlayback.current.size) return;
+      restartAt.current = Date.now();
+      // The host may still be buffering. Both reports target the same playback revision.
+      void request('file:ended', {
+        id: media.id, updatedAt: state.current.updatedAt, duration: el.duration,
+      }).catch(() => {}); // The last-frame watchdog retries after reconnect.
+      return;
+    }
     if (!advances) return;
     if (room.playlist.length === 1 && media) {
       restartAt.current = Date.now();
@@ -408,6 +398,18 @@ export default function Player({
           video.buffered.start(i) <= targetTime &&
           video.buffered.end(i) >= Math.min(duration, targetTime + 2 * target.rate),
       );
+    // After an actual underrun, rebuild a small continuous buffer before
+    // resuming. A new remote seek or pause always takes priority.
+    if (refillUntil.current && streaming && video) {
+      const at = video.currentTime;
+      const filled = Array.from({ length: video.buffered.length }, (_, i) => i).some(
+        i => video.buffered.start(i) <= at &&
+          video.buffered.end(i) >= Math.min(duration - 0.05, at + 2 * target.rate),
+      );
+      if (target.playing && !newStreamTarget && !filled && Date.now() < refillUntil.current)
+        return;
+      refillUntil.current = 0;
+    }
     const streamSettled =
       !streaming ||
       newStreamTarget ||
@@ -649,7 +651,7 @@ export default function Player({
       const el = videoRef.current;
       const target = state.current;
       // A ranged file can stall on its last frame without dispatching ended.
-      // Only the room's playback leader can publish the next loop.
+      // The server checks concurrent reports from the host and file owner.
       if (el && el.currentSrc && target.playing && !el.seeking &&
           Number.isFinite(el.duration) && el.duration > 0 &&
           el.duration - el.currentTime < 0.15 &&
@@ -695,6 +697,7 @@ export default function Player({
     const el = videoRef.current;
     clearTimeout(seekTimer.current);
     setError('');
+    refillUntil.current = 0;
     setDuration(0);
     setCurrentTime(0);
     setBlocked(false);
@@ -755,7 +758,7 @@ export default function Player({
         },
         state: (value: number, automatic: boolean) => {
           if (disposed) return;
-          if (value === YT_STATE.BUFFERING) setLoading(true);
+          if (value === YT_STATE.BUFFERING && state.current.playing) setLoading(true);
           else setLoading(false);
           // Started by a tap on YouTube itself after being blocked: they're joining the room
           // where it is now, not moving everyone to where this device had got to.
@@ -921,7 +924,7 @@ export default function Player({
     const connectionId = socket.id;
     const mutation = Symbol('playback');
     pendingPlayback.current.add(mutation);
-    setSyncing(true);
+    setSyncing(patch.playing !== false);
 
     const operation = playbackQueue.current.then(async () => {
       const context = playbackContext.current;
@@ -1094,8 +1097,13 @@ export default function Player({
       updatedAt: now,
     };
 
+    if (!playing) {
+      refillUntil.current = 0;
+      setLoading(false);
+      engineRef.current?.pause();
+    }
     setPlayback(state.current);
-    apply();
+    if (playing) apply();
 
     await update({ playing, position });
   }
@@ -1466,10 +1474,17 @@ export default function Player({
             apply();
           }}
           onCanPlay={() => {
-            setLoading(false);
+            if (!refillUntil.current) setLoading(false);
             apply();
           }}
-          onWaiting={() => setLoading(true)}
+          onWaiting={({ currentTarget: el }) => {
+            if (!state.current.playing) return;
+            setLoading(true);
+            if (streamSrc && !el.paused && !el.seeking && el.currentTime > 0 && !el.ended) {
+              refillUntil.current = Date.now() + 4000;
+              el.pause();
+            }
+          }}
           onPlaying={() => setLoading(false)}
           onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
           onDurationChange={(e) => setDuration(e.currentTarget.duration)}
@@ -1521,9 +1536,9 @@ export default function Player({
             <span>Good taste is better shared.</span>
           </div>
         )}
-        {!!media && (!playback.playing || (showPause && !controlsHidden && !aiOpen && canControl)) && !error && !loading && !needsFile && !plainEmbed && !covered && (
+        {!!media && !blocked && (!playback.playing || (showPause && !controlsHidden && !aiOpen && canControl)) && !error && !loading && !needsFile && !plainEmbed && !covered && (
           <button
-            className={videoId ? 'center-play center-play-youtube' : 'center-play'}
+            className={embedded ? 'center-play center-play-embed' : 'center-play'}
             onClick={toggle}
             disabled={!canControl && !blocked}
             aria-label={
@@ -1538,11 +1553,11 @@ export default function Player({
           </button>
         )}
         {loading && !blocked && !error && media && !needsFile && !covered && (
-          <Skeleton shape="media" message={streamSrc && sharer
+          <MediaLoading message={streamSrc && sharer
             ? `Streaming from ${sharer.name}’s device…` : 'Preparing your stream…'} />
         )}
         {syncing && !loading && !error && (
-          <span className="player-sync"><Skeleton message="Syncing playback…" /></span>
+          <span className="player-sync"><MediaLoading message="Syncing playback…" /></span>
         )}
         {error && !needsFile && (
           <div className="player-error">

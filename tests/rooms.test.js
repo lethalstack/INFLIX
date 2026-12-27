@@ -1,4 +1,4 @@
-import emojis from '../backend/src/reactions.json' with { type: 'json' };
+import emojis from '../shared/reactions.json' with { type: 'json' };
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -682,4 +682,26 @@ test('only the host can set and restore the original room background', async () 
   const restored = nextEvent(viewer.socket, 'room:state');
   assert.equal((await emit(host, 'room:theme', { name: 'default' })).ok, true);
   assert.equal((await restored).theme.name, 'default');
+});
+
+test('a file owner can finish their playing clip once while the host is still buffering', async () => {
+  const { host, room } = await setup();
+  const owner = await guest(room);
+  const other = await guest(room, 'Maya');
+  await emit(host, 'room:queue-access', { id: owner.identity.id, allowed: true });
+  await emit(owner.socket, 'media:add', { ...movie, url: 'local:phone.mp4#1200' });
+  await emit(host, 'media:add', movie);
+  const state = service.rooms.get(room.code);
+  const [file, next] = state.playlist;
+  await emit(host, 'playback:update', { mediaId: file.id, playing: true, position: 20 });
+  const report = { id: file.id, updatedAt: state.playback.updatedAt, duration: 20 };
+  await emit(other.socket, 'file:ended', report);
+  await emit(owner.socket, 'file:ended', { ...report, updatedAt: report.updatedAt - 1 });
+  await emit(owner.socket, 'file:ended', { ...report, duration: 60 });
+  assert.equal(state.currentId, file.id);
+  await emit(owner.socket, 'file:ended', report);
+  await emit(host, 'file:ended', report);
+  assert.equal(state.currentId, next.id);
+  assert.equal(state.playback.playing, true);
+  assert.equal(state.playback.position, 0);
 });

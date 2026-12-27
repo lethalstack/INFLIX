@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
-import themes from './themes.json' with { type: 'json' };
+import themes from '../../shared/themes.json' with { type: 'json' };
 
 const presets = new Set(['default', ...Object.values(themes).flatMap(Object.keys)]);
 

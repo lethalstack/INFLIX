@@ -9,7 +9,8 @@ let publisher, subscriber;
 function deliver({ users, sections }) {
   for (const client of clients) {
     if (users && !users.includes(client.user)) continue;
-    if (sections && !sections.includes(client.section)) continue;
+    if (sections && !sections.includes(client.section) &&
+        !(client.section === 'Badges' && sections.some(s => s === 'Connections' || s === 'Requests'))) continue;
     client.res.write('change\n');
   }
 }

@@ -11,7 +11,7 @@ export type Notice = {
       decide: (allow: boolean) => void;
     }
   | {
-      kind: 'chat' | 'call';
+      kind: 'chat' | 'call' | 'join';
       // Tapping the card: opens the chat, say.
       open?: () => void;
       action?: { label: string; run: () => void };
@@ -57,7 +57,11 @@ export default function NoticeStack({
   return (
     <div className="notice-stack" aria-live="polite">
       {notices.map((notice) =>
-        notice.kind === 'screen' ? (
+        notice.kind === 'join' ? (
+          <div key={notice.id} className="notice notice-join">
+            <strong>{notice.title}</strong> {notice.text}
+          </div>
+        ) : notice.kind === 'screen' ? (
           <div className="notice notice-screen" key={notice.id}>
             <span className="notice-icon">
               <MonitorUp size={16} />

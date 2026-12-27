@@ -19,7 +19,7 @@ import {
   LogOut,
   User,
 } from 'lucide-react';
-import catalog from '../../backend/src/themes.json';
+import catalog from '../../shared/themes.json';
 import { request } from './lib';
 import { useRoomBack } from './useRoomBack';
 import type { Room } from './types';

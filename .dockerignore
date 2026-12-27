@@ -1,9 +1,21 @@
+# Local credentials and deployment metadata
+.env*
+certs
+.vercel
+vite.*.local.config.ts
+
+# Native client and non-runtime files
+android
+docs
+tests
+.git
+
+# Generated output
 node_modules
 dist
-.git
-.env
-test-results
-tests
+test-results*
+playwright-report
+coverage
 *.log
-
-.env*
+*.tsbuildinfo
+inflix-dev.db*

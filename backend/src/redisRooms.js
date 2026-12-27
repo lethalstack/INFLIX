@@ -1,5 +1,5 @@
 import { queueRoom } from './push.js';
-import recovery from './roomRecovery.json' with { type: 'json' };
+import recovery from '../../shared/roomRecovery.json' with { type: 'json' };
 import { prepareTheme, themeInfo, themeImage } from './roomTheme.js';
 import { roomReaction } from './reaction.js';
 import { queuePoster } from './queuePoster.js';
@@ -15,6 +15,7 @@ import {
   callSchema,
   deniedMessage,
   fileSignalSchema,
+  finishFile,
   applySettings,
   screenPermission,
   relayScreen,
@@ -142,9 +143,11 @@ export async function attachRedisRooms(
         Object.assign(person, { inCall: false, mic: false, camera: false });
     }
   };
-  async function mutate(code, handler) {
+  async function mutate(code, handler, { disconnect = false } = {}) {
     const token = randomUUID();
-    const deadline = Date.now() + 2000;
+    // Interactive requests can retry on the client. A disconnected socket
+    // has no caller left to retry if a busy room prevents saving its status.
+    const deadline = Date.now() + (disconnect ? 20_000 : 2000);
     let acquired = false;
     let roomJson = null;
 
@@ -173,7 +176,9 @@ export async function attachRedisRooms(
 
       const remaining = deadline - Date.now();
       if (remaining <= 0) break;
-      await sleep(Math.min(remaining, 20 + Math.random() * 20));
+      if (disconnect && disposing) break;
+      const delay = disconnect ? Math.min(500, 20 * (i + 1)) : 20;
+      await sleep(Math.min(remaining, delay + Math.random() * delay));
     }
 
     if (!acquired) throw new Error('This room is busy. Please try again.');
@@ -691,6 +696,13 @@ export async function attachRedisRooms(
         { need: 'add' },
       );
     });
+    event('file:ended', async (data) => {
+      const { value, room } = await change(
+        room => finishFile(room, socket.data.personId, data),
+        { broadcastState: false },
+      );
+      if (value) broadcast(room);
+    });
     event('media:select', async (data) => {
       await change(
         (room) => {
@@ -801,11 +813,16 @@ export async function attachRedisRooms(
         throw new Error('That person isn’t here right now.');
       io.to(target.socketId).emit('file:signal', { from: socket.data.personId, ...signal });
     });
+    // Presentation hint only. A missing socket is still unavailable for calls and controls.
+    event('room:background', hidden => {
+      if (socket.data.code) socket.data.background = hidden === true;
+    });
     event('clock:ping', () => ({ serverTime: Date.now() }));
     socket.on('disconnect', () => track((async () => {
       const code = socket.data.code,
         id = socket.data.personId;
       if (!code || !id) return;
+      const offlineSince = Date.now();
       try {
         const { room } = await mutate(code, (room) => {
           const person = room.people[id];
@@ -813,9 +830,11 @@ export async function attachRedisRooms(
           // Call status is kept: the call is peer-to-peer and survives a brief reconnect.
           delete person.screenId;
           delete person.screenPermission;
-          Object.assign(person, { online: false, offlineSince: Date.now() });
+          Object.assign(person, { online: false, offlineSince });
+          if (socket.data.background) person.watchingUntil = offlineSince + 120_000;
           // The host keeps hosting while reconnecting; it passes on only if they leave for good.
-        });
+        }, { disconnect: true });
+        if (room.people[id]?.socketId !== socket.id) return;
         if (Object.keys(room.people).length) broadcast(room);
         if (disposing) return;
 
@@ -831,7 +850,7 @@ export async function attachRedisRooms(
             } catch {
               /* room closed */
             }
-          })()), ms);
+          })()), Math.max(0, offlineSince + ms - Date.now()));
           timer.unref();
           timers.set(name, timer);
         }

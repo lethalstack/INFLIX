@@ -1,4 +1,4 @@
-import { getAuthDb } from '../db.js';
+import { getAuthDb } from '../../database/db.js';
 import { hashAuthToken } from './security.js';
 
 export async function consumeRateLimit({
