@@ -68,7 +68,7 @@ export function restoreMobileRoom() {
     if (current.name && current.id !== identity.id) return;
     rememberIdentity(identity);
     if (getIdentity().id !== identity.id) return;
-    history.replaceState({}, '', '/room/' + code);
+    history.replaceState({}, '', '/room/' + code + (location.hash.startsWith('#alert-') ? location.hash : ''));
     // Keep the checkpoint until the server confirms the join, even across another restart.
   } catch {
     // Follow the original route if storage or history is unavailable.

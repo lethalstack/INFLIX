@@ -1,0 +1,4 @@
+CREATE TABLE IF NOT EXISTS world_online_alerts (
+  user TEXT PRIMARY KEY REFERENCES auth_users(id) ON DELETE CASCADE,
+  sent INTEGER NOT NULL
+);

@@ -303,3 +303,14 @@ html.inflix-lock *::-webkit-scrollbar { display: none !important; width: 0 !impo
   .inflix-home__footer { display: none; }
 }
 @media (min-width: 430px) { .inflix-home__inner { padding-right: 34px; padding-left: 34px; } }
+.inflix-home__bell {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  color: #c4c5cb;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.inflix-home__account-menu button + button { margin-top: 6px; }

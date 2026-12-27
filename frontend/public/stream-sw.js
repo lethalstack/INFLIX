@@ -98,13 +98,35 @@ async function serve(event, path) {
   );
 }
 
-// Tapping a chat or call notification brings the room back.
-self.addEventListener('notificationclick', (event) => {
+// The foreground already gets room messages over Socket.IO. Wake the page
+// for World updates, or show a system notification if the app is asleep.
+self.addEventListener('push', event => {
+  if (!event.data) return;
+  const { kind, title, body, id } = event.data.json();
+  if (!['post', 'direct', 'room', 'online'].includes(kind) || !title || !body) return;
+  event.waitUntil((async () => {
+    const pages = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const visible = pages.find(p => p.visibilityState === 'visible' &&
+      (kind !== 'room' || new URL(p.url).pathname.startsWith('/room/')));
+    if (visible) {
+      visible.postMessage({ type: 'inflix-alert', kind, title, body });
+      return;
+    }
+    const tag = kind === 'post' ? 'post-' + id : 'inflix-' + kind;
+    await self.registration.showNotification(title, {
+      body, tag, renotify: true, icon: '/icon-192.png', data: { kind: kind === 'online' ? 'direct' : kind },
+    });
+  })());
+});
+
+self.addEventListener('notificationclick', event => {
   event.notification.close();
-  event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((pages) => {
-      const page = pages.find((p) => 'focus' in p);
-      return page ? page.focus() : self.clients.openWindow('/');
-    }),
-  );
+  event.waitUntil((async () => {
+    const pages = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const page = pages.find(p => new URL(p.url).pathname.startsWith('/room/')) || pages[0];
+    const kind = event.notification.data?.kind;
+    if (!page) return self.clients.openWindow(kind ? '/#alert-' + kind : '/');
+    await page.focus();
+    if (kind) page.postMessage({ type: 'inflix-open', kind });
+  })());
 });

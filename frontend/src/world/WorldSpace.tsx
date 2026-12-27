@@ -1,3 +1,4 @@
+import UnreadBadge from './UnreadBadge';
 import type { WorldCache } from './WorldCache';
 import { ButtonLoading } from '../Loading';
 import { Skeleton } from '../Skeleton';
@@ -137,10 +138,6 @@ function Invitation({ text }: { text: string }) {
     </p>
   );
 }
-export async function worldHeartbeat(account: string) {
-  await api(account, 'heartbeat').catch(() => {});
-}
-
 class ReadCooldown extends Error {
   constructor(readonly delay: number) {
     super('Refreshing automatically…');
@@ -698,17 +695,18 @@ export default function WorldSpace({ account, section, room, description, cache,
   const requests = data?.requests?.filter((r) => (r.sender === account) === sent);
   const current = data?.connections?.find((c) => c.id === chat);
   useEffect(() => {
-    if (!chat || !last || !current?.unread || profile || offset) return;
+    if (preview || !chat || !last || !current?.unread || profile || offset) return;
     const mark = () => {
       if (!document.hidden)
-        void api(account, 'read', { id: chat, through: last }).catch(() => {
+        void api(account, 'read', { id: chat, through: last })
+          .then(() => window.dispatchEvent(new Event('inflix-read'))).catch(() => {
           /* Retry with the next snapshot. */
         });
     };
     mark();
     document.addEventListener('visibilitychange', mark);
     return () => document.removeEventListener('visibilitychange', mark);
-  }, [account, chat, last, current, profile, offset]);
+  }, [account, chat, last, current, profile, offset, preview]);
   const self = data?.people[account];
   const who = profile ? data?.people[profile] : self;
   const post = typeof editing === 'object' ? editing : undefined;
@@ -796,7 +794,7 @@ export default function WorldSpace({ account, section, room, description, cache,
       </div>
       {partner && (
         <div className="ws-actions">
-          <button onClick={() => invite(partner)}>Start watching together</button>
+          {room && <button onClick={() => invite(partner)}>Start watching together</button>}
           <button
             className="ws-remove"
             onClick={() =>
@@ -1351,6 +1349,7 @@ export default function WorldSpace({ account, section, room, description, cache,
                               aria-label={
                                 'Open chat with ' + partner.name + (unread ? ', unread' : '')
                               }
+                              aria-description={unread ? `${c.unread} unread messages` : undefined}
                               onClick={() => selectChat(c.id)}
                             >
                               <strong>{partner.name}</strong>
@@ -1368,7 +1367,7 @@ export default function WorldSpace({ account, section, room, description, cache,
                                   'Start a conversation'
                                 )}
                               </span>
-                              {unread && <i aria-hidden="true" />}
+                              {unread && <UnreadBadge count={c.unread ?? 0} />}
                             </button>
                           </article>
                         );
@@ -1386,7 +1385,7 @@ export default function WorldSpace({ account, section, room, description, cache,
                       <div className="ws-partner">{profileView}</div>
                     ) : (
                       chat && (
-                        <div className="ws-thread" key={chat}>
+                        <div className="ws-thread" data-thread={chat} key={chat}>
                           <div className="ws-actions">
                             {current && person(current.partner)}
                             <button

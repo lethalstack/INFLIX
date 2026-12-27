@@ -1,3 +1,4 @@
+import { useAlerts } from './Alerts';
 import { forgetResume, saveResume } from './roomResume';
 import { ButtonLoading, Loading, ConnectionScreen } from './Loading';
 import { handleRoomBack, useRoomBack } from './useRoomBack';
@@ -17,6 +18,7 @@ import MobileHome from './MobileHome';
 import AuthScreen from './AuthScreen';
 import FeedbackWidget from './FeedbackWidget';
 
+const WorldAlert = lazy(() => import('./world/WorldAlert'));
 const WatchRoom = lazy(() => import('./WatchRoom'));
 const pathCode = () =>
   /^\/room\/([A-Z2-9]{6})\/?$/i.exec(location.pathname)?.[1].toUpperCase() || '';
@@ -414,6 +416,24 @@ export default function App() {
   const notify = useCallback((message: string, kind?: 'success') => {
     setToast({ message, success: kind === 'success' });
   }, []);
+  const [worldTarget, setWorldTarget] = useState<{section: string}>();
+  useEffect(() => {
+    if (room || pathCode()) return;
+    const open = (kind: string) => {
+      if (kind === 'direct' || kind === 'post')
+        setWorldTarget({ section: kind === 'direct' ? 'Connections' : 'Discovery' });
+    };
+    const receive = ({data}: MessageEvent) => {
+      if (data?.type === 'inflix-open') open(data.kind);
+    };
+    if (location.hash.startsWith('#alert-')) {
+      open(location.hash.slice(7));
+      history.replaceState(history.state, '', location.pathname + location.search);
+    }
+    navigator.serviceWorker?.addEventListener('message', receive);
+    return () => navigator.serviceWorker?.removeEventListener('message', receive);
+  }, [room]);
+  const worldUnread = useAlerts(authUser?.id ?? '', room?.code, identity.token, notify);
   const closeDialog = useCallback(() => {
     setDialog(null);
     setError('');
@@ -539,10 +559,7 @@ export default function App() {
         if (event.type === 'visibilitychange') background();
         return;
       }
-      if (activeCode.current) {
-        if (isStandaloneApp()) background();
-        else forgetResume(identityRef.current.id);
-      }
+      if (activeCode.current && isStandaloneApp()) background();
       if (!navigator.onLine) return;
       // A scheduled reconnect may still be backing off after the phone wakes.
       if (!socket.connected) {
@@ -562,6 +579,8 @@ export default function App() {
       socket.timeout(1800).emit('clock:ping', {}, (error: Error | null) => {
         transport.off('packet', received);
         if (!disposed && ticket === probe) setVerifyingRoom(false);
+        if (!error && !disposed && ticket === probe && activeCode.current === roomCode &&
+            document.visibilityState === 'visible' && !isStandaloneApp()) forgetResume(identityRef.current.id);
         if (!error || responsive || disposed || ticket !== probe || socket.id !== id ||
             !socket.connected || activeCode.current !== roomCode ||
             document.visibilityState !== 'visible' || !navigator.onLine) return;
@@ -598,7 +617,8 @@ export default function App() {
     const ended = ({ message }: { message: string }) => {
       generation++;
       restoring = false;
-      forgetResume(identityRef.current.id);
+      // A replacement tab owns the shared recovery record now.
+      if (message !== 'Your session was opened in another tab.') forgetResume(identityRef.current.id);
       activeCode.current = '';
       setRoom(null);
       setScreen(null);
@@ -809,6 +829,7 @@ export default function App() {
           fallback={<Loading mode="screen" network message="Setting the scene…" />}
         >
           <WatchRoom
+            worldUnread={worldUnread}
             onAuth={setAuthMode}
             authOpen={!!authMode}
             room={room}
@@ -855,7 +876,14 @@ export default function App() {
               />
             )}
           </div>
-          {screen === null && !room && <FeedbackWidget />}
+          {worldTarget && sessionCheck === 'done' && (
+            <Suspense fallback={<Loading mode="screen" message="Opening INFLIX World" />}>
+              <WorldAlert key={authUser?.id} accountId={authUser?.id} unread={worldUnread}
+                alertTarget={worldTarget} authOpen={!!authMode} signIn={openAuth}
+                close={() => setWorldTarget(undefined)} />
+            </Suspense>
+          )}
+          {screen === null && !worldTarget && <FeedbackWidget />}
           {screen && (
             <EntryScreen
               mode={screen}

@@ -668,7 +668,7 @@ test('when the sharer is away, someone with the same file can play their own cop
   await currentTitle(page, 'flower');
   // The sharer reloads: the file is no longer open there, so it's asked for again...
   await page.reload();
-  await expect(page.getByText('Choose the file again to carry on.')).toBeVisible();
+  await expect(page.getByText('Video disconnected')).toBeVisible();
   // Join after reload so the tiny fixture cannot already be in the guest's
   // read-ahead buffer. The guest must request bytes from the unavailable sharer.
   await joinRoom(guest, url);

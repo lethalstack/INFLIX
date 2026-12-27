@@ -1,3 +1,4 @@
+import { AlertButton } from './Alerts';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Modal } from './components';
 import { ArrowRight, Sofa, LogOut } from 'lucide-react';
@@ -177,6 +178,7 @@ export default function MobileHome({
                       <strong>Hi, {(authUser.displayName || '').trim().split(/\s+/)[0] || 'there'}</strong>
                       <span>Good to see you again.</span>
                     </div>
+                    <AlertButton />
                     <button type="button" onClick={() => {
                       setAccountOpen(false);
                       setConfirmLogout(true);
@@ -188,7 +190,10 @@ export default function MobileHome({
                 )}
               </>
             ) : (
-              <button className="inflix-home__signin" type="button" onClick={onSignIn}>Sign in</button>
+              <>
+                <AlertButton compact />
+                <button className="inflix-home__signin" type="button" onClick={onSignIn}>Sign in</button>
+              </>
             )}
           </div>
         </header>

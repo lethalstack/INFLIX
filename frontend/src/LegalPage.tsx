@@ -74,6 +74,10 @@ const pages = {
         'Other members can discover your invitations and view profile details such as your photo, country, languages and interests. Connection requests identify the sender and the invitation. Private messages are shared with the connected person. You can edit your profile, hide online and last-seen information, close posts or remove connections.',
       ],
       [
+        'Notifications',
+        'With permission, INFLIX uses your browser push subscription to deliver public watch invitations, room alerts and private message alerts. If you share online status, accepted connections can receive an alert when you come online. Public titles and sender names may appear on your lock screen. We associate a device identifier with your current session and room, and remove inactive subscriptions after 90 days. You can mute alerts from the account menu or revoke permission in your browser.',
+      ],
+      [
         'IZO conversations',
         'Private AI keeps your conversation out of the shared room chat. Room AI shares it with room participants. INFLIX processes prompts, conversation context and attachments to generate and restore replies. Depending on the request, configured AI providers such as Groq, Cloudflare or OpenRouter may process this content. Search queries may go to Tavily. Avoid submitting secrets or personal data about others.',
       ],

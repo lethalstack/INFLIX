@@ -1,3 +1,4 @@
+import { queueWorld, queueOnline } from '../push.js';
 import { validPoster } from './posters.js';
 import { randomUUID } from 'node:crypto';
 import { getAuthDb } from '../auth/db.js';
@@ -35,7 +36,7 @@ export async function worldAction(user, input, clock = Date.now) {
   const { action, id = '' } = input;
   requireValue(typeof id === 'string' && id.length <= 80);
   const db = getAuthDb();
-  const tx = await db.transaction(action === 'view' ? 'read' : 'write');
+  const tx = await db.transaction(['view','unread'].includes(action) ? 'read' : 'write');
   const now = clock();
   const run = (sql, ...args) => tx.execute({ sql, args });
   const rows = async (...args) => (await run(...args)).rows;
@@ -53,9 +54,23 @@ export async function worldAction(user, input, clock = Date.now) {
   };
   try {
     switch (action) {
+      case 'unread': {
+        const unread = await one(`SELECT count(*) AS total, min(m.expires_at) AS expiry,
+          CASE WHEN count(distinct m.connection)=1 THEN min(m.connection) END AS thread
+          FROM world_messages m JOIN world_connections c ON c.id=m.connection
+          WHERE c.active=1 AND ? IN (c.a,c.b) AND m.sender<>? AND m.expires_at>?
+          AND NOT EXISTS(SELECT 1 FROM world_reads r WHERE r.message=m.id)`, user, user, now);
+        result.unread = unread.total;
+        result.expiry = unread.expiry;
+        result.thread = unread.thread;
+        break;
+      }
       case 'heartbeat': {
         const before = await one('SELECT visible,seen FROM world_profiles WHERE user=?', user);
-        if (before?.visible && now - before.seen >= 90000) result.audience = {};
+        if (before?.visible && now - before.seen >= 90000) {
+          result.audience = {};
+          await queueOnline(run, user, now);
+        }
         await run(
           'INSERT INTO world_profiles(user,seen) VALUES(?,?) ON CONFLICT(user) DO UPDATE SET seen=excluded.seen',
           user,
@@ -124,14 +139,16 @@ export async function worldAction(user, input, clock = Date.now) {
           );
         } else {
           requireValue(posts.length < 5, 'Close an invitation first. You can have five active posts.');
+          const postId = randomUUID();
           await run(
             'INSERT INTO world_posts(id,owner,title,genre,language,invitation,preferred,poster,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?)',
-            randomUUID(),
+            postId,
             user,
             ...values,
             now,
             now + day,
           );
+          await queueWorld(run, user, { kind: 'post', id: postId }, null, now);
         }
         break;
       }
@@ -240,9 +257,10 @@ export async function worldAction(user, input, clock = Date.now) {
           requireValue(typeof input.nonce === 'string' && /^[a-f0-9-]{36}$/i.test(input.nonce));
         const room = input.room || null;
         requireValue(!room || (typeof room === 'string' && /^[A-Z0-9]{6}$/.test(room)));
+        const messageId = input.nonce ? user + ':' + input.nonce : randomUUID();
         await run(
           'INSERT INTO world_messages VALUES(?,?,?,?,?,?,?)',
-          input.nonce ? user + ':' + input.nonce : randomUUID(),
+          messageId,
           id,
           user,
           room ? 'Join my watch room' : field(input.body, 1500, false, true),
@@ -250,6 +268,11 @@ export async function worldAction(user, input, clock = Date.now) {
           now,
           now + day,
         );
+        const recipient = result.audience.users.find(id => id !== user);
+        await queueWorld(run, user, {
+          kind: 'direct', id: messageId, title: '💬 INFLIX World',
+          body: room ? 'A connection invited you to watch together 🍿' : 'You have a new message in Connections.',
+        }, recipient, now);
         break;
       }
       case 'view': {
@@ -298,7 +321,7 @@ export async function worldAction(user, input, clock = Date.now) {
           result.connections = await rows(
             `SELECT c.id,c.title,CASE WHEN c.a=? THEN c.b ELSE c.a END partner,
               m.body AS preview,m.created_at AS activity,m.sender AS author,
-              EXISTS(SELECT 1 FROM world_messages incoming
+              (SELECT count(*) FROM world_messages incoming
                 WHERE incoming.connection=c.id AND incoming.sender<>? AND incoming.expires_at>?
                 AND NOT EXISTS(SELECT 1 FROM world_reads WHERE message=incoming.id)) AS unread
              FROM world_connections c LEFT JOIN world_messages m ON m.id=(

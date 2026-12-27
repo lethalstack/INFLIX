@@ -1,10 +1,11 @@
+import UnreadBadge from './UnreadBadge';
 import type { WorldCache } from './WorldCache';
 import { useRoomBack } from '../useRoomBack';
 import { flushSync } from 'react-dom';
 import { type RefObject, useLayoutEffect, useEffect, useRef, useState } from 'react';
 import { DiscoveryGlobe } from './DiscoveryGlobe';
 import { Film, UsersRound, Zap, UserRoundPlus, createLucideIcon, MessagesSquare, UserRound } from 'lucide-react';
-import WorldSpace, { preloadWorld, worldHeartbeat } from './WorldSpace';
+import WorldSpace, { preloadWorld } from './WorldSpace';
 
 import './WorldPanel.css';
 
@@ -46,6 +47,8 @@ const welcomeSections = [...sections.slice(1), sections[0]];
 
 type Section = (typeof sections)[number];
 type Props = {
+  unread: number;
+  alertTarget?: { section: string };
   cache: WorldCache;
   roomCode: string;
   open: boolean;
@@ -64,6 +67,8 @@ const reveal = [
 ];
 
 export default function WorldPanel({
+  unread,
+  alertTarget,
   roomCode,
   cache,
   open,
@@ -87,16 +92,6 @@ export default function WorldPanel({
       if (item !== section) void preloadWorld(accountId, item.name, cache);
     }
     void preloadWorld(accountId, 'Requests', cache, true);
-    const ping = () => {
-      if (!document.hidden) void worldHeartbeat(accountId);
-    };
-    ping();
-    const timer = setInterval(ping, 45000);
-    document.addEventListener('visibilitychange', ping);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', ping);
-    };
   }, [accountId, open, cache]);
   const settling = useRef<Animation | null>(null);
   function finishDrag(next?: Section) {
@@ -176,6 +171,15 @@ export default function WorldPanel({
     pending.current = null;
     surface.current?.focus({ preventScroll: true });
   }, [accountId, authOpen, open]);
+
+  useEffect(() => {
+    const target = sections.find(item => item.name === alertTarget?.section);
+    if (!target || !open) return;
+    if (accountId) {
+      setSection(target);
+      restart(n => n + 1);
+    } else requestLogin(target);
+  }, [alertTarget, accountId, open]);
 
   function select(next: Section) {
     if (settling.current) return;
@@ -275,11 +279,15 @@ export default function WorldPanel({
               key={item.name}
               type="button"
               aria-label={item.name}
+              aria-description={item.name === 'Connections' && unread ? `${unread} unread messages` : undefined}
               title={section ? item.name : undefined}
               aria-current={section === item ? 'page' : undefined}
               onClick={() => select(item)}
             >
-              <item.icon aria-hidden="true" strokeWidth={1.7} />
+              <div className="world-tab-icon">
+                <item.icon aria-hidden="true" strokeWidth={1.7} />
+                {item.name === 'Connections' && <UnreadBadge count={unread} />}
+              </div>
               <span>{item.name}</span>
             </button>
           ))}

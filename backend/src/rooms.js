@@ -1,3 +1,4 @@
+import { queueRoom } from './push.js';
 import recovery from './roomRecovery.json' with { type: 'json' };
 import { prepareTheme, themeInfo, themeImage } from './roomTheme.js';
 import { roomReaction } from './reaction.js';
@@ -502,6 +503,7 @@ export function attachRooms(
       room.messages.push(message);
       room.messages = room.messages.slice(-MAX_MESSAGES);
       broadcast(room);
+      queueRoom(room.code, room.people.values(), message);
       return { message };
     });
     event('reaction:send', (data) => {

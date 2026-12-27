@@ -274,8 +274,8 @@ export default function Player({
     ? null
     : !sharerId && media?.by
       ? {
-          title: 'Choose the file again to carry on.',
-          text: `“${local.name}” streams to everyone from this device, so it has to be open here. Nothing is uploaded.`,
+          title: 'Video disconnected',
+          text: 'Choose the same file again to continue.',
         }
       : away && sharer
         ? {
@@ -1557,8 +1557,12 @@ export default function Player({
           </div>
         )}
         {local && filePrompt && needsFile && (
-          <div className="player-error">
-            <Film size={28} />
+          <div className="player-error file-recovery">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6" />
+              <path className="file-arrow" stroke="white" d="M12 18v-7m-3 3 3-3 3 3" />
+            </svg>
             <h3>{filePrompt.title}</h3>
             <p>{filePrompt.text}</p>
             <label className="button secondary">

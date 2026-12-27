@@ -1,3 +1,4 @@
+import { alertsMuted } from './Alerts';
 import { MessageCircle, MonitorUp, Phone, X } from 'lucide-react';
 
 export type Notice = {
@@ -21,14 +22,10 @@ export type Notice = {
 // person's permission, which is asked for when they first chat or join the call. iPhones only
 // offer them to sites added to the home screen.
 const supported = () => typeof window !== 'undefined' && 'Notification' in window;
-export function askNotifications() {
-  if (supported() && Notification.permission === 'default')
-    void Notification.requestPermission().catch(() => {});
-}
 export function systemNotify(title: string, body: string, tag: string) {
-  if (document.visibilityState === 'visible' || !supported()) return;
+  if (alertsMuted() || document.visibilityState === 'visible' || !supported()) return;
   if (Notification.permission !== 'granted') return;
-  const options = { body, tag, icon: '/favicon.svg' };
+  const options = { body, tag, icon: '/icon-192.png' };
   // Android only shows them through a service worker; elsewhere the page can show them itself.
   const page = () => {
     try {

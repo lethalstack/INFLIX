@@ -49,7 +49,8 @@ import type { Identity, Message, Room } from './types';
 import Player from './Player';
 import { ScreenStage, useScreenShare } from './ScreenShare';
 import FullscreenChat from './FullscreenChat';
-import NoticeStack, { askNotifications, systemNotify, type Notice } from './Notices';
+import { AlertButton, askNotifications, chime, roomPushActive } from './Alerts';
+import NoticeStack, { systemNotify, type Notice } from './Notices';
 import PersonTile, { ProfilePhoto } from './PersonTile';
 import { useCall } from './useCall';
 import { useWakeLock } from './useWakeLock';
@@ -141,6 +142,7 @@ type AccountUser = {
 };
 
 export default function WatchRoom({
+  worldUnread,
   room,
   identity,
   connected,
@@ -153,6 +155,7 @@ export default function WatchRoom({
   onLeave,
   notify,
 }: {
+  worldUnread: number;
   room: Room;
   identity: Identity;
   connected: boolean;
@@ -172,9 +175,32 @@ export default function WatchRoom({
 
   const worldCache = useMemo(() => new WorldCache(), [room.code, authUser?.id]);
   const [worldPhase, setWorldPhase] = useState<'closed' | 'open' | 'closing'>('closed');
+  const [alertTarget, setAlertTarget] = useState<{ section: string }>();
+  useEffect(() => {
+    const openAlert = (kind: string) => {
+      if (kind === 'room') {
+        setWorldPhase('closed');
+        setPanel('chat');
+      } else if (kind === 'post' || kind === 'direct') {
+        setPanel(null);
+        setAlertTarget({ section: kind === 'post' ? 'Discovery' : 'Connections' });
+        setWorldPhase('open');
+      }
+    };
+    const receive = ({ data }: MessageEvent) => {
+      if (data?.type === 'inflix-open') openAlert(data.kind);
+    };
+    navigator.serviceWorker?.addEventListener('message', receive);
+    if (location.hash.startsWith('#alert-')) {
+      openAlert(location.hash.slice(7));
+      history.replaceState(history.state, '', location.pathname + location.search);
+    }
+    return () => navigator.serviceWorker?.removeEventListener('message', receive);
+  }, []);
   const worldOpen = worldPhase === 'open';
   const worldVisible = worldPhase !== 'closed';
   const finishWorldExit = useCallback(() => {
+    setAlertTarget(undefined);
     setWorldPhase(phase => phase === 'closing' ? 'closed' : phase);
   }, []);
   const worldButton = useRef<HTMLButtonElement>(null);
@@ -478,7 +504,8 @@ export default function WatchRoom({
       (m) => !known.has(m.id) && !m.system && m.personId !== identity.id,
     );
     for (const message of fresh) {
-      systemNotify(message.name, message.text, 'inflix-chat');
+      if (!roomPushActive()) systemNotify(message.name, message.text, 'inflix-chat');
+      if (!chatVisibleRef.current && Date.now() - message.at < 15000) chime('room');
       if (chatVisibleRef.current) continue;
       setUnread((count) => count + 1);
       pushNotice(
@@ -577,14 +604,14 @@ export default function WatchRoom({
   // The header's "more" menu on small screens. It opens under its button and closes on a tap
   // elsewhere, on Escape, or when the window changes size. It is drawn on the page itself, so
   // the header can never clip it.
-  const [menuPos, setMenuPos] = useState<{ top: number; right: number } | null>(null);
+  const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
   const menuPanel = useRef<HTMLDivElement>(null);
   function confirmLeave() {
     setAccountMenuOpen(false);
     setModal('leave');
   }
-  const closeMenu = useCallback(() => setMenuPos(null), []);
+  const closeMenu = useCallback(() => setMenuAnchor(null), []);
   const closeAccountMenu = useCallback(
   () => setAccountMenuOpen(false),
   [],
@@ -623,14 +650,11 @@ useEffect(() => {
 }, [accountMenuOpen, closeAccountMenu]);
 
   const toggleMenu = () => {
-    const rect = menuButton.current?.getBoundingClientRect();
-    if (!rect) return;
-    setMenuPos((open) =>
-      open ? null : { top: rect.bottom + 8, right: Math.max(12, window.innerWidth - rect.right) },
-    );
+    const anchor = accountButtonRef.current?.parentElement ?? null;
+    setMenuAnchor(open => open ? null : anchor);
   };
   useEffect(() => {
-    if (!menuPos) return;
+    if (!menuAnchor) return;
     const outside = (event: PointerEvent) => {
       const target = event.target as Node;
       if (menuPanel.current?.contains(target) || menuButton.current?.contains(target)) return;
@@ -651,7 +675,7 @@ useEffect(() => {
       window.removeEventListener('keydown', escape, true);
       window.removeEventListener('resize', closeMenu);
     };
-  }, [menuPos, closeMenu]);
+  }, [menuAnchor, closeMenu]);
   // Phones: the panel follows a finger dragged down from its handle, and closes on a pull of
   // about 90px or a quick flick; otherwise it springs back. A plain tap closes it too.
   const drawerCard = useRef<HTMLDivElement>(null);
@@ -900,9 +924,9 @@ useEffect(() => {
   }
   const [focusedId, setFocusedId] = useState<string | null>(null);
   useRoomBack('dialog', !!modal, closeModal);
-  useRoomBack('menu', accountMenuOpen || !!menuPos || picker !== 'closed', () => {
+  useRoomBack('menu', accountMenuOpen || !!menuAnchor || picker !== 'closed', () => {
     if (accountMenuOpen) closeAccountMenu();
-    else if (menuPos) closeMenu();
+    else if (menuAnchor) closeMenu();
     else setPicker('closed');
   });
   useRoomBack('room', true, () => {
@@ -1122,7 +1146,7 @@ useEffect(() => {
               aria-label="Room options"
               title="Room options"
               aria-haspopup="menu"
-              aria-expanded={!!menuPos}
+              aria-expanded={!!menuAnchor}
             >
               <Orbit size={19} strokeWidth={1.8} />
             </button>
@@ -1150,6 +1174,7 @@ useEffect(() => {
                   </div>
                   <button onClick={() => { closeAccountMenu(); onAuth('login'); }}><LogIn size={16} />Sign in</button>
                   {isHost && <button onClick={() => { closeAccountMenu(); setSettingsOpen(true); }}><Settings size={16}/>Settings</button>}
+                  <AlertButton />
                   <InstallPill placement="menu" />
                   <button className="room-leave-action" onClick={confirmLeave}><ArrowRight size={16} />Leave room</button>
                 </div>
@@ -1209,6 +1234,7 @@ useEffect(() => {
                     </div>
                   </div>
 
+                  <AlertButton />
                   <button
                     type="button"
                     role="menuitem"
@@ -1287,6 +1313,8 @@ useEffect(() => {
         />}
         {worldVisible && (
           <WorldPanel
+            unread={worldUnread}
+            alertTarget={alertTarget}
             cache={worldCache}
             roomCode={room.code}
             open={worldOpen}
@@ -1711,7 +1739,7 @@ useEffect(() => {
         </div>
       </aside>
       <nav className="room-dock room-controls" aria-label="Room controls">
-        <WorldButton ref={worldButton} open={worldOpen} onClick={toggleWorld} />
+        <WorldButton unread={worldUnread} ref={worldButton} open={worldOpen} onClick={toggleWorld} />
         <div className="dock-group">
           {panels.map((p) => (
             <button
@@ -2087,13 +2115,12 @@ useEffect(() => {
         </Modal>
       )}
 
-      {menuPos &&
+      {menuAnchor &&
         createPortal(
           <div
-            className="header-menu"
+            className="account-menu"
             role="menu"
             ref={menuPanel}
-            style={{ top: menuPos.top, right: menuPos.right }}
           >
             <button
               role="menuitem"
@@ -2118,7 +2145,7 @@ useEffect(() => {
               </button>
             )}
           </div>,
-          document.body,
+          menuAnchor,
         )}
     </div>
   );

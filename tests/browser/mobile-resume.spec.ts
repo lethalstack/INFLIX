@@ -92,6 +92,11 @@ test('installed app has a recovery checkpoint before suspension and rejects expi
   await expect(fresh).toHaveURL(url);
   await expect(fresh.getByRole('button', { name: 'Dive IN' })).toBeVisible();
   await fresh.close();
+  const again = await context.newPage();
+  await again.goto('/');
+  await expect(again).toHaveURL(url);
+  await expect(again.getByRole('button', { name: 'Dive IN' })).toBeVisible();
+  await again.close();
   const expired = await context.newPage();
   await expired.addInitScript((k) => {
     const saved = JSON.parse(localStorage.getItem(k) || 'null');
@@ -130,4 +135,33 @@ test('installed home dismisses account menu and confirms logout', async ({ page 
   }
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
   expect(calls).toBe(1);
+});
+
+test('room options and account share a mobile anchor', async ({ page }) => {
+  await host(page);
+  const menu = page.locator('.account-menu');
+  await page.getByLabel('Room options').tap();
+  await expect(menu.getByText('Invite friends')).toBeVisible();
+  const options = await menu.boundingBox();
+  await page.getByLabel('Account menu').tap();
+  await expect(menu.getByText('Leave room')).toBeVisible();
+  const account = await menu.boundingBox();
+  expect(options).toMatchObject({ x: account!.x, y: account!.y, width: account!.width });
+});
+
+test('hero captions follow the actions on mobile and desktop', async ({page}) => {
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({width, height:844});
+    await page.goto('/');
+    const motion = (selector:string) => page.locator('.l-hero '+selector).evaluate(el => {
+      const style = getComputedStyle(el);
+      return [style.animationName,parseFloat(style.animationDelay)];
+    });
+    const [name,delay] = await motion('.l-actions');
+    expect(name).toBe('inflix-line-reveal');
+    const caption = await motion('.landing-caption');
+    expect(caption[0]).toBe(name);
+    expect(caption[1]).toBeGreaterThan(Number(delay));
+    if (width === 390) expect((await motion('.l-hero-trust'))[1]).toBeGreaterThan(Number(caption[1]));
+  }
 });

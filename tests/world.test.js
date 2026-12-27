@@ -67,19 +67,26 @@ test('World: ownership, isolated pairs, hide, expiry and reconnection', async (t
   const thread = await view('b', 'Connections', pair);
   assert.equal(thread.connections[0].preview, 'Second');
   assert.equal(thread.connections[0].unread, 1);
+  assert.equal((await act('b', 'unread')).unread, 1);
+  await act('a', 'send', pair, { body: 'Another message' });
+  assert.equal((await act('b', 'unread')).unread, 2);
+  assert.equal((await act('c', 'unread')).unread, 0);
   const through = thread.messages.at(-1).id;
   await assert.rejects(act('c', 'read', pair, { through }));
   await act('b', 'read', pair, { through });
+  assert.equal((await act('b', 'unread')).unread, 1);
+  await act('b', 'read', pair, { through: (await view('b', 'Connections', pair)).messages.at(-1).id });
+  assert.equal((await act('b', 'unread')).unread, 0);
   assert.equal((await view('b', 'Connections')).connections[0].unread, 0);
   assert.equal((await view('a', 'Connections')).connections[0].unread, 1);
   now += 86400000 - 500;
   assert.deepEqual(
     (await view('b', 'Connections', pair)).messages.map((m) => m.body),
-    ['Second'],
+    ['Second', 'Another message'],
   );
   await assert.rejects(act('d', 'interest', id));
   await cleanWorld(now);
-  assert.equal((await db.execute('SELECT * FROM world_messages')).rows.length, 1);
+  assert.equal((await db.execute('SELECT * FROM world_messages')).rows.length, 2);
   await act('b', 'remove', pair);
   await assert.rejects(act('a', 'send', pair, { body: 'No' }));
   await act('a', 'save', '', post);

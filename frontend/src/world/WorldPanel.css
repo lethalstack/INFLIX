@@ -314,3 +314,27 @@
 .world-login button {padding:9px 18px;border-radius:99px;background:#ffffff12;color:white}
 .world-login button:last-child {margin-left:10px;background:var(--crimson)}
 .world-login button:hover {filter:brightness(1.15)}
+
+.watch-app.world-alert {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: block;
+  padding: env(safe-area-inset-top, 0px) 12px env(safe-area-inset-bottom, 0px);
+  background: #07080b;
+  height: 100dvh;
+  width: 100%;
+}
+.world-alert > button {
+  height: 48px;
+  padding: 0 12px;
+  color: #efeff2;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+}
+.world-alert .world-panel {
+  position: relative;
+  width: 100%;
+  height: calc(100% - 48px);
+}

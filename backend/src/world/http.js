@@ -1,3 +1,4 @@
+import { pushKey, registerPush, startPush, wakePush } from '../push.js';
 import { streamWorld, notifyWorld } from './live.js';
 import { lookupPosters } from './posters.js';
 import { ensureAuthSchema } from '../auth/db.js';
@@ -7,7 +8,7 @@ import { consumeRateLimit } from '../auth/services/rateLimit.js';
 import { isAllowedAuthOrigin } from '../auth/origin.js';
 import { worldAction, WorldError, cleanWorld } from './service.js';
 
-export async function worldHandler(req, res) {
+export async function worldHandler(req, res, { defer } = {}) {
   res.setHeader('Cache-Control', 'private, no-store');
   try {
     if (
@@ -21,11 +22,13 @@ export async function worldHandler(req, res) {
     }
     if (req.method !== 'POST' || !isAllowedAuthOrigin(req))
       return res.status(403).json({ error: 'Request unavailable.' });
+    if (req.body?.action === 'push-key') return res.json({ key: pushKey() });
     const token = readSessionCookie(req.headers.cookie);
     const session = token && (await getSession(token));
+    if (['push-register', 'push-remove'].includes(req.body?.action)) return await registerPush(req, res, session);
     if (!session || session.user.id !== req.body?.account)
       return res.status(401).json({ error: 'Sign in again to continue.' });
-    const read = ['view', 'heartbeat', 'listen', 'posters'].includes(req.body.action);
+    const read = ['unread', 'view', 'heartbeat', 'listen', 'posters'].includes(req.body.action);
     const rate = await consumeRateLimit({
       scope: read ? 'world:read:' + req.body.action : 'world:write',
       identifier: session.user.id,
@@ -41,6 +44,10 @@ export async function worldHandler(req, res) {
     if (action === 'listen') return streamWorld(res, user, section);
     if (action === 'posters') return res.json({ items: await lookupPosters(title) });
     const { audience, ...result } = await worldAction(user, req.body);
+    if (action === 'send' || action === 'save' || (action === 'heartbeat' && audience)) {
+      const delivery = wakePush();
+      if (defer) defer(delivery);
+    }
     if (audience) await notifyWorld(audience.users, audience.sections);
     return res.json(result);
   } catch (error) {
@@ -52,6 +59,7 @@ export async function worldHandler(req, res) {
 
 export function scheduleWorldCleanup() {
   if (!process.env.TURSO_DATABASE_URL) return;
+  startPush();
   setInterval(
     () =>
       ensureAuthSchema()

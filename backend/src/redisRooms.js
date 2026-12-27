@@ -1,3 +1,4 @@
+import { queueRoom } from './push.js';
 import recovery from './roomRecovery.json' with { type: 'json' };
 import { prepareTheme, themeInfo, themeImage } from './roomTheme.js';
 import { roomReaction } from './reaction.js';
@@ -629,7 +630,7 @@ export async function attachRedisRooms(
         personId: z.string().min(1).max(64).optional(),
       }).parse(data);
 
-      const { value: message } = await change((room) => {
+      const { value, room } = await change((room) => {
         const person = room.people[socket.data.personId];
 
         if (
@@ -649,7 +650,7 @@ export async function attachRedisRooms(
           ) {
             throw new Error('Invalid message identifier.');
           }
-          return existing;
+          return { message: existing };
         }
 
         const message = {
@@ -662,10 +663,11 @@ export async function attachRedisRooms(
 
         room.messages.push(message);
         room.messages = room.messages.slice(-MAX_MESSAGES);
-        return message;
+        return { message, fresh: true };
       });
 
-      return { message };
+      if (value.fresh) queueRoom(room.code, Object.values(room.people), value.message);
+      return { message: value.message };
     });
     event('reaction:send', async (data) => {
       const room = await current();
