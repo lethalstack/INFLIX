@@ -227,7 +227,7 @@ for (const mobile of [true, false]) {
       const solo = host.locator('.video-grid .person-tile');
       await expect(solo).toBeVisible();
       // Measure layout without the drawer's animated transform.
-      const preview = await solo.evaluate(el => [el.offsetWidth, el.offsetHeight]);
+      const preview = await solo.evaluate((el: HTMLElement) => [el.offsetWidth, el.offsetHeight]);
       expect(preview[0]).toBeLessThanOrEqual(320);
       expect(preview[1]).toBeLessThanOrEqual(180);
       await add('Lee');

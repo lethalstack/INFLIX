@@ -14,7 +14,23 @@ async function keys() {
   }};
 }
 
-export async function pullMedia(input: Pull) {
+// Share the server's twelve outstanding slots across overlapping ranges and seeks.
+let available = 12;
+const queue: Array<() => void> = [];
+export async function pullMedia(input: Pull, signal?: AbortSignal) {
+  if (available) available--;
+  else await new Promise<void>(resolve => queue.push(resolve));
+  try {
+    signal?.throwIfAborted();
+    return await fetchPiece(input);
+  } finally {
+    const next = queue.shift();
+    if (next) next();
+    else available++;
+  }
+}
+
+async function fetchPiece(input: Pull) {
   const pair = await keys();
   const { packet } = await request<{ packet: ArrayBuffer }>('media:pull',
     { ...input, key: btoa(String.fromCharCode(...pair.raw)) });

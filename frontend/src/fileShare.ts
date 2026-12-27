@@ -223,6 +223,15 @@ async function fromSource({ link: id, description, candidate }: Signal) {
 }
 
 const streams = new Map<string, Stream>(); // by media id
+// A live channel can still deliver too slowly to sustain playback. Closing
+// pending reads hands their remaining bytes to the relay without reloading.
+export function recoverSlowStream(id: string) {
+  const stream = streams.get(id);
+  if (!stream?.link?.reads.size || stream.stopped) return;
+  stream.directRetryAt = Date.now() + 60000;
+  stream.link.close();
+}
+
 const listeners = new Set<() => void>();
 function setWaiting(stream: Stream, waiting: boolean) {
   if (stream.waiting === waiting) return;
@@ -320,7 +329,7 @@ function readRange(stream: Stream, start: number, end: number) {
       // Never let a slow ICE handshake hold up the whole range. Keep it
       // alive in parallel so subsequent blocks can return to direct transfer.
       let link: Upstream | undefined;
-      if (stream.link?.channel.readyState === 'open') link = stream.link;
+      if (stream.link?.channel.readyState === 'open' && upstreams.has(stream.link.id)) link = stream.link;
       else if (!stream.directRetryAt) {
         link = await Promise.race([upstream(stream).catch(() => undefined), sleep(3500).then(() => undefined)]);
         if (!link) stream.directRetryAt = Date.now() + 15000;
@@ -329,25 +338,42 @@ function readRange(stream: Stream, start: number, end: number) {
         stream.directRetryAt = Date.now() + 30000;
         void upstream(stream).catch(() => {});
       }
-      if (!link) {
-        for (let start = from; start < to && !signal.aborted; start += 65536) {
-          const length = Math.min(65536, to - start);
-          const bytes = await pullMedia({ kind: 'file', id: stream.id, start, length });
-          if (signal.aborted) return;
-          if (bytes.byteLength !== length) throw Error('Incomplete relay range');
-          stream.lastByte = Date.now();
-          setWaiting(stream, false);
-          piece(bytes);
-        }
-        return;
-      }
       if (signal.aborted) return;
-      const block = readBlock(link, stream, from, to, piece);
-      signal.addEventListener('abort', block.stop, { once: true });
-      try {
-        await block.done;
-      } finally {
-        signal.removeEventListener('abort', block.stop);
+      let offset = from;
+      if (link) {
+        const block = readBlock(link, stream, from, to, bytes => {
+          piece(bytes);
+          offset += bytes.byteLength;
+        });
+        signal.addEventListener('abort', block.stop, { once: true });
+        try {
+          await block.done;
+          return;
+        } catch {
+          // Continue at the first missing byte without another handshake.
+          stream.directRetryAt = Math.max(stream.directRetryAt, Date.now() + 30000);
+        } finally {
+          signal.removeEventListener('abort', block.stop);
+        }
+      }
+      // Queue the earliest block first so the next frame needn't wait behind
+      // later blocks. The shared relay queue caps all ranges at 12 active pulls.
+      const pending: Promise<ArrayBuffer | undefined>[] = [];
+      while (!signal.aborted && offset < to) {
+        const length = Math.min(65536, to - offset);
+        pending.push(pullMedia({ kind: 'file', id: stream.id, start: offset, length }, signal)
+          .then(bytes => bytes.byteLength === length ? bytes : undefined)
+          .catch(() => undefined));
+        offset += length;
+      }
+      // Consume in byte order even if later replies decrypt first.
+      for (const pull of pending) {
+        const bytes = await pull;
+        if (signal.aborted) return;
+        if (!bytes) throw Error('Incomplete relay range');
+        stream.lastByte = Date.now();
+        setWaiting(stream, false);
+        piece(bytes);
       }
     } catch (error) {
       if (!signal.aborted && !stream.stopped && Date.now() - stream.lastByte >= STALL_MS)
@@ -449,7 +475,7 @@ export async function watchFile(media: { id: string; url: string }, source: stri
   if (!file) throw new Error('Not a file played from a device.');
   await ready();
   const stream: Stream = {
-    id: media.id, directRetryAt: 0, lastByte: 0,
+    id: media.id, directRetryAt: 0, lastByte: Date.now(),
     url: media.url,
     size: file.size,
     type: nameType(file.name) || 'application/octet-stream',

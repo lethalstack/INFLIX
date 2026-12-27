@@ -224,7 +224,7 @@ test('World layouts and mobile swipe keep all five destinations usable', async (
           await expect(panel.locator('.world-pages > .world-preview[inert]')).toHaveCount(1);
           const incoming = await panel.locator('.world-preview[inert]').elementHandle();
           await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-          await expect.poll(() => incoming?.evaluate(el => el.isConnected && !el.inert)).toBe(true);
+          await expect.poll(() => incoming?.evaluate(el => el.isConnected && !el.hasAttribute('inert'))).toBe(true);
         } else {
           await panel.dispatchEvent('touchstart', {
             touches: [{ identifier: 0, clientX: 230, clientY: 300 }],

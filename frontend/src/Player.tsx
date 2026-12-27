@@ -24,7 +24,7 @@ import InflixAI from './InflixAI';
 import { request, socket, time } from './lib';
 import { chooseLocal, chosenLocal, localFile, onLocalChange } from './localFiles';
 import { createEmbedEngine, embedFor, isSyncedEmbed, isAdultEmbed } from './embeds';
-import { onStreamChange, serveCurrentFile, shareFiles, streamWaiting, watchFile } from './fileShare';
+import { recoverSlowStream, onStreamChange, serveCurrentFile, shareFiles, streamWaiting, watchFile } from './fileShare';
 import type { DisplayMode, Engine, Identity, Playback, Room } from './types';
 import {
   YT_STATE,
@@ -266,8 +266,19 @@ export default function Player({
   const streamSrc = !localSource && stream?.id === media?.id ? stream?.src : undefined;
   const streamingRef = useRef(false);
   streamingRef.current = !!streamSrc;
+  useEffect(() => {
+    if (!loading || !streamSrc || !media || !playback.playing || covered) return;
+    const video = videoRef.current;
+    if (!video || video.currentTime <= 0 || video.seeking || video.paused) return;
+    const timer = setTimeout(() => {
+      if (!video.seeking && !video.paused && !video.ended && video.readyState < 3)
+        recoverSlowStream(media.id);
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [loading, streamSrc, media?.id, playback.playing, covered]);
+
   const appliedStreamTarget = useRef('');
-  const refillUntil = useRef(0);
+  const startupDeadline = useRef(0);
   const unreachable = useSyncExternalStore(onStreamChange, () =>
     media ? streamWaiting(media.id) : false,
   );
@@ -275,7 +286,7 @@ export default function Player({
   const needsFile = !!local && !localSource && (!sharerId || streamSrc === null || away || !!error);
   const filePrompt = local && {
     title: away && sharer ? `Waiting for ${sharer.name}’s device…` : 'Video disconnected',
-    text: away && sharer ? 'Reconnecting. You can also choose the same file.' : 'Choose the same file again to continue.',
+    text: sharerId ? (away ? 'Reconnecting. You can also choose the same file.' : 'Unable to stream this video on this device.') : 'Choose the same file again to continue.',
   };
   const streamRetries = useRef(0);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -400,18 +411,6 @@ export default function Player({
           video.buffered.start(i) <= targetTime &&
           video.buffered.end(i) >= Math.min(duration, targetTime + 4 * target.rate),
       );
-    // After an actual underrun, rebuild a small continuous buffer before
-    // resuming. A new remote seek or pause always takes priority.
-    if (refillUntil.current && streaming && video) {
-      const at = video.currentTime;
-      const filled = Array.from({ length: video.buffered.length }, (_, i) => i).some(
-        i => video.buffered.start(i) <= at &&
-          video.buffered.end(i) >= Math.min(duration - 0.05, at + 4 * target.rate),
-      );
-      if (target.playing && !newStreamTarget && !filled && Date.now() < refillUntil.current)
-        return;
-      refillUntil.current = 0;
-    }
     const streamSettled =
       !streaming ||
       newStreamTarget ||
@@ -432,6 +431,24 @@ export default function Player({
       drift = 0;
     }
     if (streaming) appliedStreamTarget.current = targetKey;
+    if (!target.playing && startupDeadline.current > 0) {
+      startupDeadline.current = 0;
+      setLoading(false);
+    }
+    // Direct file transfers can take a few seconds to reach playback speed.
+    // Prime only the first start. The regular sync tick retries even on
+    // phones that limit preloading while paused.
+    if (streaming && video && target.playing && video.paused && video.currentTime === 0 &&
+        target.position === 0 && duration > 5 && startupDeadline.current !== -1) {
+      if (!startupDeadline.current) startupDeadline.current = performance.now() + 2400;
+      const primed = video.buffered.length && video.buffered.start(0) <= 0.05 &&
+        video.buffered.end(0) >= Math.min(duration - 0.1, 3 * target.rate);
+      if (!primed && performance.now() < startupDeadline.current) {
+        setLoading(true);
+        return;
+      }
+      startupDeadline.current = -1;
+    }
     // Speed up or slow down slightly in proportion to the gap (closing it over about 3 seconds,
     // at most 8%), ignoring gaps under 25 ms. Browsers keep the pitch, so it isn't noticeable.
     // Corrections move in 1% steps, so phones aren't retuning the speed several times a second.
@@ -687,17 +704,24 @@ export default function Player({
     const id = media.id;
     let cancelled = false,
       stop = () => {};
-    watchFile(media, sharerId)
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const start = (attempt: number) => watchFile(media, sharerId)
       .then((watching) => {
         if (cancelled) return watching.stop();
         stop = watching.stop;
         setStream({ id, src: watching.src });
       })
       .catch(() => {
-        if (!cancelled) setStream({ id, src: null });
+        if (cancelled) return;
+        // A failed first worker download shouldn't force a guest to own the file.
+        if (attempt < 3 && navigator.serviceWorker) {
+          retry = setTimeout(() => start(attempt + 1), 500 * 2 ** attempt);
+        } else setStream({ id, src: null });
       });
+    void start(0);
     return () => {
       cancelled = true;
+      clearTimeout(retry);
       stop();
       setStream(undefined);
     };
@@ -706,7 +730,7 @@ export default function Player({
     const el = videoRef.current;
     clearTimeout(seekTimer.current);
     setError('');
-    refillUntil.current = 0;
+    startupDeadline.current = 0;
     setDuration(0);
     setCurrentTime(0);
     setBlocked(false);
@@ -1107,7 +1131,6 @@ export default function Player({
     };
 
     if (!playing) {
-      refillUntil.current = 0;
       setLoading(false);
       engineRef.current?.pause();
     }
@@ -1483,18 +1506,15 @@ export default function Player({
             apply();
           }}
           onCanPlay={() => {
-            if (!refillUntil.current) setLoading(false);
+            setLoading(false);
             apply();
           }}
-          onWaiting={({ currentTarget: el }) => {
-            if (!state.current.playing) return;
-            setLoading(true);
-            if (streamSrc && !el.paused && !el.seeking && el.currentTime > 0 && !el.ended) {
-              refillUntil.current = Date.now() + 9000;
-              el.pause();
-            }
+          onWaiting={() => {
+            // Native buffering resumes as soon as frames arrive. Pausing here can
+            // throttle range reads and leave a playable stream waiting on a timer.
+            if (state.current.playing) setLoading(true);
           }}
-          onPlaying={() => { setLoading(false); setBlocked(false); }}
+          onPlaying={() => { startupDeadline.current = -1; setLoading(false); setBlocked(false); }}
           onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
           onDurationChange={(e) => setDuration(e.currentTarget.duration)}
           onEnded={() => endedRef.current()}

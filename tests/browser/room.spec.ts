@@ -746,7 +746,7 @@ test('screen sharing recovers automatically after a failed first offer', async (
   try {
     await enter(phone, 'Viewer', page.url());
     await phone.evaluate(() => {
-      const original = RTCPeerConnection.prototype.setRemoteDescription;
+      const original: (description: RTCSessionDescriptionInit) => Promise<void> = RTCPeerConnection.prototype.setRemoteDescription;
       RTCPeerConnection.prototype.setRemoteDescription = function (description) {
         if (description.type === 'offer') {
           RTCPeerConnection.prototype.setRemoteDescription = original;
@@ -822,3 +822,322 @@ test('blocked peer routes still deliver local video and a changing screen previe
     await expectSharedPixels(phone);
   } finally { await phone.close(); }
 });
+
+// Optional 42s, ~7.5 Mbps fast-start MP4. Delay each encrypted pull to
+// reproduce the round trip across two mobile links without delaying chat.
+for (const route of ['high latency relay', 'stalled direct channel'])
+  test(`sustained remote playback over a ${route}`, async ({ page, browser }) => {
+    const fixture = process.env.INFLIX_LONG_MP4;
+    test.skip(!fixture, 'Requires a long video fixture');
+    test.setTimeout(75000);
+    if (route === 'stalled direct channel') {
+      await page.addInitScript(() => {
+        let sent = 0;
+        const send = RTCDataChannel.prototype.send;
+        RTCDataChannel.prototype.send = function (data) {
+          if (this.label === 'file') {
+            if (typeof data !== 'string')
+              sent += data instanceof Blob ? data.size : data.byteLength;
+            if (sent > 3000000) {
+              document.body.dataset.stalled = 'yes';
+              return;
+            }
+          }
+          Reflect.apply(send, this, [data]);
+        };
+      });
+    }
+    await enter(page, 'Host');
+    const phone = await browser.newPage({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+    });
+    try {
+      await phone.addInitScript((direct) => {
+        if (!direct)
+          RTCPeerConnection.prototype.setLocalDescription = async () => {
+            throw Error('No direct route');
+          };
+        const send = WebSocket.prototype.send;
+        WebSocket.prototype.send = function (data) {
+          if (typeof data === 'string' && data.includes('"media:pull"')) {
+            document.body.dataset.pulls = String(Number(document.body.dataset.pulls || 0) + 1);
+            setTimeout(
+              () => {
+                if (this.readyState === 1) send.call(this, data);
+              },
+              direct ? 0 : 400,
+            );
+          } else send.call(this, data);
+        };
+      }, route === 'stalled direct channel');
+      await enter(phone, 'Viewer', page.url());
+      await page.getByRole('button', { name: 'Dive IN' }).click();
+      await page.getByRole('tab', { name: 'Play without uploading' }).click();
+      await page.getByLabel('Video or song').setInputFiles(fixture!);
+      await page.getByRole('button', { name: 'Add to our queue' }).click();
+      const video = phone.locator('.player-screen video');
+      if (route === 'high latency relay') {
+        const overlay = phone.locator('.player-screen > .load-media');
+        await expect(overlay).toHaveCSS('background-color', 'rgb(0, 0, 0)');
+        expect(
+          await overlay.evaluate(
+            (el) =>
+              el.clientWidth === el.parentElement!.clientWidth &&
+              el.clientHeight === el.parentElement!.clientHeight,
+          ),
+        ).toBe(true);
+      }
+      await expect
+        .poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState))
+        .toBeGreaterThanOrEqual(2);
+      await page.getByRole('button', { name: 'Play for everyone', exact: true }).first().click();
+      await expect
+        .poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime))
+        .toBeGreaterThan(0.1);
+      const times = await video.evaluate(async (v: HTMLVideoElement) => {
+        const samples = [v.currentTime];
+        for (let i = 0; i < 24; i++) {
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+          samples.push(v.currentTime);
+        }
+        return samples;
+      });
+      console.log('Viewer seconds', times.map((t) => t.toFixed(1)).join(' '));
+      expect(Number(await phone.locator('body').getAttribute('data-pulls'))).toBeGreaterThan(100);
+      await expect(phone.locator('.player-screen > .load-media')).toHaveCount(0);
+      if (route === 'stalled direct channel') {
+        await expect(page.locator('body')).toHaveAttribute('data-stalled', 'yes');
+        expect(times.at(-1)! - times[0]).toBeGreaterThan(20);
+        return;
+      }
+      expect(times.filter((t, i) => i && t - times[i - 1] < 0.5).length).toBeLessThanOrEqual(1);
+      expect(times.at(-1)! - times[0]).toBeGreaterThan(22);
+    } finally {
+      await phone.close();
+    }
+  });
+
+// Opt-in movie-sized transfer. Run both directions with --workers=2.
+test.describe.parallel('movie endurance', () => {
+  for (const mobileSource of [false, true]) {
+    const direction = mobileSource ? 'phone to laptop' : 'laptop to phone';
+    test(direction, async ({ page, browser }) => {
+      const fixture = process.env.INFLIX_MOVIE_MP4;
+      test.skip(!fixture, 'Requires a movie-length fast-start MP4');
+      const seconds = Number(process.env.INFLIX_MOVIE_SECONDS || 360);
+      if (!Number.isInteger(seconds) || seconds < 90) throw Error('Use at least 90 seconds');
+      const direct = process.env.INFLIX_MOVIE_DIRECT === '1';
+      test.setTimeout((seconds + 180) * 1000);
+      const phone = await browser.newPage({
+        viewport: { width: 390, height: 844 },
+        isMobile: true,
+        hasTouch: true,
+      });
+      const [source, viewer] = mobileSource ? [phone, page] : [page, phone];
+      try {
+        await viewer.addInitScript(
+          ({ mobileSource, direct, extraDelay }) => {
+            if (!direct)
+              RTCPeerConnection.prototype.setLocalDescription = async () => {
+                throw Error('Relay only');
+              };
+            const send = WebSocket.prototype.send;
+            let next = 0,
+              start = 0,
+              pulls = 0;
+            WebSocket.prototype.send = function (data) {
+              if (typeof data !== 'string' || !data.includes('"media:pull"'))
+                return send.call(this, data);
+              const now = performance.now();
+              start ||= now;
+              // Delay and pace 64 KiB requests, preserving request order.
+              const busy = (now - start) % 90000 > 60000;
+              const delay = extraDelay + (mobileSource ? 320 : 180) + (busy ? 100 : 0);
+              next = Math.max(now + delay, next + (busy ? 50 : mobileSource ? 44 : 36));
+              setTimeout(() => {
+                if (this.readyState === 1) send.call(this, data);
+              }, next - now);
+              document.body.dataset.pulls = String(++pulls);
+            };
+          },
+          { mobileSource, direct, extraDelay: Number(process.env.INFLIX_EXTRA_DELAY_MS || 0) },
+        );
+        await enter(source, 'Host');
+        await enter(viewer, 'Viewer', source.url());
+        await source.getByRole('button', { name: 'Dive IN' }).click();
+        await source.getByRole('tab', { name: 'Play without uploading' }).click();
+        await source.getByLabel('Video or song').setInputFiles(fixture!);
+        await source.getByRole('button', { name: 'Add to our queue' }).click();
+        const video = viewer.locator('.player-screen video');
+        await expect
+          .poll(
+            () =>
+              video.evaluate(
+                (v: HTMLVideoElement, seconds) =>
+                  v.src.includes('/p2p/') && v.readyState >= 2 && v.duration > seconds,
+                seconds,
+              ),
+            { timeout: 30000 },
+          )
+          .toBe(true);
+        await source
+          .getByRole('button', { name: 'Play for everyone', exact: true })
+          .first()
+          .click();
+        await expect
+          .poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime))
+          .toBeGreaterThan(0.1);
+        viewer.on('console', (msg) => {
+          if (/^(minute |waiting at)/.test(msg.text())) console.log(direction, msg.text());
+        });
+        const result = await video.evaluate(async (v: HTMLVideoElement, seconds) => {
+          const start = performance.now(),
+            initial = v.currentTime;
+          let last = initial,
+            lastProgress = start,
+            longest = 0,
+            waits = 0,
+            seeks = 0;
+          v.addEventListener('waiting', () => {
+            waits++;
+            console.log(
+              'waiting at',
+              v.currentTime,
+              'seeking',
+              v.seeking,
+              'buffer ends',
+              Array.from({ length: v.buffered.length }, (_, i) => v.buffered.end(i)),
+            );
+          });
+          v.addEventListener('seeking', () => seeks++);
+          let minute = 1;
+          while (performance.now() - start < seconds * 1000) {
+            await new Promise((r) => setTimeout(r, 250));
+            const now = performance.now();
+            longest = Math.max(longest, now - lastProgress);
+            if (v.currentTime > last) {
+              lastProgress = now;
+              last = v.currentTime;
+            }
+            if (now - start >= minute * 60000)
+              console.log(
+                'minute ' + minute++,
+                v.currentTime,
+                waits,
+                longest,
+                document.body.dataset.pulls,
+              );
+          }
+          return {
+            elapsed: (performance.now() - start) / 1000,
+            advanced: v.currentTime - initial,
+            longest,
+            waits,
+            seeks,
+            pulls: Number(document.body.dataset.pulls || 0),
+            frames: v.getVideoPlaybackQuality().totalVideoFrames,
+          };
+        }, seconds);
+        console.log(direction, result);
+        // Exercise late byte ranges beyond 4 GiB without counting deliberate seeks as stalls.
+        const duration = await video.evaluate((v: HTMLVideoElement) => v.duration);
+        for (const at of [3600, 7200, Math.floor(duration) - 60]) {
+          if (at <= seconds || at + 30 >= duration) continue;
+          await source.getByRole('slider', { name: 'Seek for everyone' }).fill(String(at));
+          await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime),
+            { timeout: 15000 }).toBeGreaterThan(at + 0.5);
+          const segment = await video.evaluate(async (v: HTMLVideoElement) => {
+            let waits = 0;
+            const onWait = () => waits++;
+            const start = v.currentTime;
+            v.addEventListener('waiting', onWait);
+            await new Promise(resolve => setTimeout(resolve, 20000));
+            v.removeEventListener('waiting', onWait);
+            return { start, advanced: v.currentTime - start, waits };
+          });
+          console.log(direction, 'late range', segment);
+          expect.soft(segment.start).toBeLessThan(at + 15);
+          expect.soft(segment.advanced).toBeGreaterThan(18);
+          expect.soft(segment.waits).toBe(0);
+        }
+        if (direct) expect(result.pulls).toBe(0);
+        else expect(result.pulls).toBeGreaterThan(0);
+        expect(result.frames).toBeGreaterThan(seconds * 10);
+        expect(result.longest).toBeLessThan(1000);
+        expect(result.advanced).toBeGreaterThan(result.elapsed - 2);
+        expect(result.waits).toBe(0);
+      } finally {
+        await phone.close();
+      }
+    });
+  }
+});
+
+for (const offline of [false, true])
+  test(
+    'third viewer joins a local movie already ten minutes in' +
+      (offline ? ' after a worker failure' : ''),
+    async ({ page, browser }) => {
+      const fixture = process.env.INFLIX_MOVIE_MP4;
+      test.skip(!fixture, 'Requires a long fast-start MP4');
+      test.setTimeout(90000);
+      const second = await browser.newPage();
+      const late = await browser.newPage({
+        viewport: { width: 390, height: 844 },
+        isMobile: true,
+        hasTouch: true,
+      });
+      try {
+        await enter(page, 'Host');
+        await enter(second, 'Second', page.url());
+        await page.getByRole('button', { name: 'Dive IN' }).click();
+        await page.getByRole('tab', { name: 'Play without uploading' }).click();
+        await page.getByLabel('Video or song').setInputFiles(fixture!);
+        await page.getByRole('button', { name: 'Add to our queue' }).click();
+        const time = (p: Page) =>
+          p.locator('.player-screen video').evaluate((v: HTMLVideoElement) => v.currentTime);
+        await expect
+          .poll(() =>
+            page.locator('.player-screen video').evaluate((v: HTMLVideoElement) => v.duration),
+          )
+          .toBeGreaterThan(601);
+        await page.getByRole('slider', { name: 'Seek for everyone' }).fill('600');
+        await page.getByRole('button', { name: 'Play for everyone', exact: true }).first().click();
+        await expect.poll(() => time(second), { timeout: 20000 }).toBeGreaterThan(600.5);
+        await late.addInitScript((offline) => {
+          const register = ServiceWorkerContainer.prototype.register;
+          let first = true;
+          ServiceWorkerContainer.prototype.register = function (...args) {
+            if (offline && first && String(args[0]).includes('stream-sw')) {
+              first = false;
+              return Promise.reject(Error('Temporary worker download failure'));
+            }
+            return register.apply(this, args);
+          };
+          RTCPeerConnection.prototype.setLocalDescription = async () => {
+            throw Error('Relay only');
+          };
+          new MutationObserver(() => {
+            if (document.querySelector('.file-recovery')) document.body.dataset.prompted = 'yes';
+          }).observe(document, { childList: true, subtree: true });
+        }, offline);
+        await enter(late, 'Third', page.url());
+        await expect.poll(() => time(late), { timeout: 24000 }).toBeGreaterThan(600);
+        await expect
+          .poll(async () => Math.abs((await time(late)) - (await time(page))), { timeout: 25000 })
+          .toBeLessThan(1.5);
+        const initial = await time(late);
+        await late.waitForTimeout(30000);
+        const times = await Promise.all([page, second, late].map(time));
+        console.log('Ten-minute join positions', times);
+        expect(Math.min(...times)).toBeGreaterThan(initial + 28);
+        expect(Math.max(...times) - Math.min(...times)).toBeLessThan(2);
+        await expect(late.locator('body')).not.toHaveAttribute('data-prompted', 'yes');
+      } finally {
+        await late.close();
+        await second.close();
+      }
+    },
+  );

@@ -713,12 +713,12 @@ test('peer file ranges remain byte-exact with latency, reconnection, cancellatio
         return createChannel.apply(this, args);
       };
       const send = RTCDataChannel.prototype.send;
-      RTCDataChannel.prototype.send = function (data: string) {
+      RTCDataChannel.prototype.send = function (data) {
         if (typeof data === 'string' && JSON.parse(data).start !== undefined) {
           setTimeout(() => {
-            if (this.readyState === 'open') send.call(this, data);
+            if (this.readyState === 'open') Reflect.apply(send, this, [data]);
           }, 120);
-        } else send.call(this, data);
+        } else Reflect.apply(send, this, [data]);
       };
     });
     const guest = await context.newPage();
