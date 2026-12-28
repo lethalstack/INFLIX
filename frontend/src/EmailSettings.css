@@ -1,0 +1,50 @@
+.email-options {
+  text-align: left;
+  color: #f5f5f7;
+  font: 14px var(--font-body);
+}
+.email-options label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  min-height: 46px;
+  border-bottom: 1px solid #ffffff12;
+  cursor: pointer;
+}
+.email-options label input[type='checkbox'] {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  margin: 0;
+  accent-color: #ed1739;
+  appearance: auto;
+}
+.email-options p {
+  color: #aaaab5;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.inflix-settings[data-page='Email'] {
+  width: min(540px, 94vw);
+}
+.ws-profile details.email-panel {
+  width: 100%;
+  margin: 14px 0;
+  padding: 12px 16px;
+  background: #ffffff08;
+  border-radius: 18px;
+  box-sizing: border-box;
+}
+.email-panel summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+@media (max-width: 490px) {
+  .inflix-settings nav:has(button:nth-child(4)) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    border-radius: 20px;
+  }
+}

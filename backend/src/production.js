@@ -1,3 +1,4 @@
+import { emailHandler } from './engagement/http.js';
 import { worldHandler, scheduleWorldCleanup } from './world/http.js';
 import express from 'express';
 import { createServer } from 'node:http';
@@ -197,6 +198,7 @@ async function start() {
     next();
   };
 
+  app.all('/api/email', express.json({ limit: '2kb' }), emailHandler);
   app.post('/api/world', express.json({ limit: '160kb' }), worldHandler);
   scheduleWorldCleanup();
   app.all(

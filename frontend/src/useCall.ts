@@ -2,20 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { callState, request, socket } from './lib';
 import type { Person } from './types';
 
-type Peer = {
-  pc: RTCPeerConnection;
-  // Exactly one side of each pair (the smaller id) makes offers. When both sides offered at
-  // once, each added its own audio/video transceivers and tiles could end up showing a dead track.
-  offerer: boolean;
-  pending: RTCIceCandidateInit[];
-  stream: MediaStream;
-};
-// A signal with neither field is a "hello": the answerer opened a fresh connection and wants an offer.
-type Signal = {
-  from: string;
-  description?: RTCSessionDescriptionInit;
-  candidate?: RTCIceCandidateInit;
-};
+import { callPeer, type CallSignal } from './callPeer';
+import { mediaConfiguration } from './rtcConfig';
+
 // Silence and a black picture, sent while the microphone or camera is off. Every connection then
 // always carries sound and picture, exactly as when both are on: phones are unreliable at
 // starting a track that joins a connection later, and at playing one that has never carried
@@ -61,21 +50,24 @@ function createStandIns(): StandIns {
     },
   };
 }
-export function useCall(myId: string, people: Person[], notify: (message: string) => void) {
+export function useCall(
+  myId: string,
+  people: Person[],
+  notify: (message: string) => void,
+  connected: boolean,
+) {
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [streams, setStreams] = useState<Record<string, MediaStream>>({});
   const [inCall, setInCall] = useState(false);
+  const [confirmation, setConfirmation] = useState(0);
   const [mic, setMic] = useState(false);
   const [camera, setCamera] = useState(false);
   const [busy, setBusy] = useState(false);
+  const toggling = useRef(false);
   const [failedPeers, setFailedPeers] = useState<string[]>([]);
   const active = useRef(false);
   const stream = useRef(new MediaStream());
-  const peers = useRef(new Map<string, Peer>());
-  const offline = useRef(new Set<string>());
-  const configuration = useRef<RTCConfiguration>({
-    iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
-  });
+  const peers = useRef(new Map<string, ReturnType<typeof callPeer>>());
   const generation = useRef(0);
   const standIns = useRef<StandIns | null>(null);
   // What we send for sound or picture: our microphone or camera, else its stand-in.
@@ -86,51 +78,44 @@ export function useCall(myId: string, people: Person[], notify: (message: string
       null,
     [],
   );
-  const send = useCallback(
-    async (kind: 'audio' | 'video') => {
-      const track = outgoing(kind);
-      for (const peer of peers.current.values()) {
-        const sender = peer.pc
-          .getTransceivers()
-          .find((t) => t.receiver.track.kind === kind)?.sender;
-        if (sender && sender.track !== track) await sender.replaceTrack(track).catch(() => {});
-      }
-    },
-    [outgoing],
-  );
-  useEffect(() => {
-    fetch('/api/ice')
-      .then((r) => r.json())
-      .then((c) => {
-        configuration.current = c;
-      })
-      .catch(() => {});
-  }, []);
-  const status = useCallback(async () => {
-    const nextMic =
-      active.current &&
-      stream.current.getAudioTracks().some((t) => t.enabled && t.readyState === 'live');
-    const nextCamera =
-      active.current &&
-      stream.current.getVideoTracks().some((t) => t.enabled && t.readyState === 'live');
-    setMic(nextMic);
-    setCamera(nextCamera);
-    Object.assign(callState, { inCall: active.current, mic: nextMic, camera: nextCamera });
-    try {
-      await request('call:status', { ...callState });
-    } finally {
-      // Connect to peers only once the server knows we're in the call; it drops signals before that.
-      setInCall(active.current);
-    }
+  const send = useCallback(() => {
+    for (const peer of peers.current.values()) void peer.replace();
   }, []);
   const closePeers = useCallback(() => {
-    for (const peer of peers.current.values()) peer.pc.close();
+    for (const peer of peers.current.values()) peer.close();
     peers.current.clear();
     setStreams({});
     setFailedPeers([]);
   }, []);
+  const registered = useRef(false);
+  const ready = useRef(connected);
+  const statusVersion = useRef(0);
+  const statusErrors = useRef(0);
+  const waiting = useRef(new Map<string, CallSignal[]>());
+  // A newer toggle, leave, unmount or socket supersedes outstanding acknowledgments.
+  const register = useCallback(async (snapshot: typeof callState) => {
+    const version = ++statusVersion.current;
+    const connection = socket.id;
+    const current = () =>
+      version === statusVersion.current && socket.connected && socket.id === connection;
+    for (const delay of [0, 400, 1000]) {
+      if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+      if (!current()) return;
+      try {
+        await request('call:status', snapshot, 2500);
+        if (current()) return true;
+        return;
+      } catch {
+        statusErrors.current++;
+      }
+    }
+    if (current()) return false;
+  }, []);
   const leave = useCallback(() => {
     generation.current++;
+    registered.current = false;
+    waiting.current.clear();
+    statusVersion.current++;
     active.current = false;
     stream.current.getTracks().forEach((t) => t.stop());
     stream.current = new MediaStream();
@@ -142,11 +127,13 @@ export function useCall(myId: string, people: Person[], notify: (message: string
     setCamera(false);
     closePeers();
     Object.assign(callState, { inCall: false, mic: false, camera: false });
-    if (socket.connected)
-      request('call:status', { inCall: false, mic: false, camera: false }).catch(() => {});
-  }, [closePeers]);
+    void register({ ...callState }).then((ok) => {
+      if (ok === false)
+        notify('Your devices are off, but the room could not confirm you left the call.');
+    });
+  }, [closePeers, register, notify]);
   const dropPeer = useCallback((id: string) => {
-    peers.current.get(id)?.pc.close();
+    peers.current.get(id)?.close();
     peers.current.delete(id);
     setStreams((previous) => {
       const next = { ...previous };
@@ -155,133 +142,164 @@ export function useCall(myId: string, people: Person[], notify: (message: string
     });
     setFailedPeers((previous) => previous.filter((p) => p !== id));
   }, []);
-  const ensurePeer = useCallback(
-    (id: string, { announce = false } = {}): Peer => {
-      const existing = peers.current.get(id);
-      if (existing) return existing;
-      const pc = new RTCPeerConnection(configuration.current);
-      const peer: Peer = { pc, offerer: myId < id, pending: [], stream: new MediaStream() };
-      peers.current.set(id, peer);
-      pc.onicecandidate = ({ candidate }) => {
-        if (candidate)
-          request('call:signal', { to: id, candidate: candidate.toJSON() }).catch(() => {});
-      };
-      pc.ontrack = ({ track }) => {
-        peer.stream.addTrack(track);
-        const show = () => {
-          if (peers.current.get(id) === peer)
-            setStreams((previous) => ({
-              ...previous,
-              [id]: new MediaStream(peer.stream.getTracks()),
-            }));
-        };
-        // Phones can leave a track silent or black if it was attached before anything arrived
-        // on it, so it's attached again once it starts.
-        track.onunmute = show;
-        show();
-      };
-      pc.onconnectionstatechange = () => {
-        if (pc.connectionState === 'failed') {
-          setFailedPeers((previous) => (previous.includes(id) ? previous : [...previous, id]));
-          if (peer.offerer) pc.restartIce();
-        } else if (pc.connectionState === 'connected')
-          setFailedPeers((previous) => previous.filter((p) => p !== id));
-      };
-      if (peer.offerer) {
-        pc.onnegotiationneeded = async () => {
-          try {
-            await pc.setLocalDescription();
-            if (pc.localDescription)
-              await request('call:signal', { to: id, description: pc.localDescription.toJSON() });
-          } catch {
-            if (pc.connectionState !== 'closed')
-              setFailedPeers((previous) => (previous.includes(id) ? previous : [...previous, id]));
-          }
-        };
-        for (const kind of ['audio', 'video'] as const)
-          pc.addTransceiver(outgoing(kind) || kind, {
-            direction: 'sendrecv',
-            streams: [stream.current],
-          });
-      } else if (announce) request('call:signal', { to: id }).catch(() => {});
-      return peer;
-    },
-    [myId, outgoing],
-  );
-  useEffect(() => {
-    const accept = async (from: string, peer: Peer, description: RTCSessionDescriptionInit) => {
-      const pc = peer.pc;
-      await pc.setRemoteDescription(description);
-      for (const queued of peer.pending.splice(0)) await pc.addIceCandidate(queued).catch(() => {});
-      if (description.type !== 'offer') return;
-      // Answer with our current tracks on the transceivers the offer created.
-      for (const transceiver of pc.getTransceivers()) {
-        const track = outgoing(transceiver.receiver.track.kind);
-        transceiver.direction = 'sendrecv';
-        if (transceiver.sender.track !== track) await transceiver.sender.replaceTrack(track);
-      }
-      await pc.setLocalDescription();
-      if (pc.localDescription)
-        await request('call:signal', { to: from, description: pc.localDescription.toJSON() });
+  const status = useCallback(async () => {
+    const snapshot = {
+      inCall: active.current,
+      mic:
+        active.current &&
+        stream.current.getAudioTracks().some((t) => t.enabled && t.readyState === 'live'),
+      camera:
+        active.current &&
+        stream.current.getVideoTracks().some((t) => t.enabled && t.readyState === 'live'),
     };
-    const signal = async ({ from, description, candidate }: Signal) => {
-      if (!active.current) return;
-      let peer = peers.current.get(from);
-      if (!description && !candidate) {
-        if (myId > from) return;
-        // Our connection belongs to an earlier session of theirs (e.g. they reloaded): start over.
-        if (peer?.pc.remoteDescription) dropPeer(from);
-        ensurePeer(from);
-        return;
+    setMic(snapshot.mic);
+    setCamera(snapshot.camera);
+    Object.assign(callState, snapshot);
+    if (!ready.current) return;
+    const ok = await register(snapshot);
+    if (ok === undefined) return;
+    if (ok) {
+      registered.current = snapshot.inCall;
+      setInCall(snapshot.inCall);
+      setConfirmation((v) => v + 1);
+      return;
+    }
+    if (active.current && !registered.current) {
+      leave();
+      notify('Could not join the call. Please try again.');
+    } else notify('Could not update your call status. Please check your connection.');
+  }, [notify, leave, register]);
+  useEffect(() => {
+    void mediaConfiguration();
+    const signal = (data: CallSignal) => {
+      if (!active.current || data.from === myId) return;
+      const link = peers.current.get(data.from);
+      if (link && registered.current && ready.current) return link.receive(data);
+      // Membership can arrive after the relay or before our own status ack.
+      const backlog = waiting.current.get(data.from) || [];
+      if (backlog.length < 128 && (waiting.current.has(data.from) || waiting.current.size < 10)) {
+        backlog.push(data);
+        waiting.current.set(data.from, backlog);
       }
-      peer ??= ensurePeer(from);
-      try {
-        if (description) {
-          if (description.type === 'offer' && peer.offerer) return;
-          try {
-            await accept(from, peer, description);
-          } catch (error) {
-            if (description.type !== 'offer') throw error;
-            // An offer from their new session can't be applied to our old connection.
-            dropPeer(from);
-            peer = ensurePeer(from);
-            await accept(from, peer, description);
-          }
-        } else if (candidate) {
-          if (peer.pc.remoteDescription) await peer.pc.addIceCandidate(candidate);
-          else peer.pending.push(candidate);
-        }
-      } catch {
-        if (peer.pc.connectionState !== 'closed')
-          setFailedPeers((previous) => (previous.includes(from) ? previous : [...previous, from]));
-      }
+    };
+    const disconnect = () => {
+      ready.current = false;
+      registered.current = false;
+      statusVersion.current++;
+      peers.current.forEach((link) => link.setOnline(false));
+    };
+    const resume = () => {
+      if (!document.hidden) peers.current.forEach((link) => link.resume());
     };
     socket.on('call:signal', signal);
-    return () => {
-      socket.off('call:signal', signal);
+    socket.on('disconnect', disconnect);
+    const network = (navigator as Navigator & { connection?: EventTarget }).connection;
+    const networkChange = () => {
+      if (navigator.onLine && !document.hidden)
+        peers.current.forEach((link) => link.networkChanged());
     };
-  }, [myId, ensurePeer, dropPeer, outgoing]);
+    network?.addEventListener('change', networkChange);
+    window.addEventListener('online', resume);
+    window.addEventListener('pageshow', resume);
+    document.addEventListener('visibilitychange', resume);
+    const diagnostics = async () => ({
+      active: active.current,
+      registered: registered.current,
+      statusErrors: statusErrors.current,
+      playback: Array.from(
+        document.querySelectorAll<HTMLMediaElement>('.call-audio-anchors :is(audio,video)'),
+      )
+        .filter((el) => el.srcObject)
+        .map((el) => ({
+          kind: el.localName,
+          state: el.dataset.callPlayback,
+          paused: el.paused,
+          muted: el.muted,
+          ready: el.readyState,
+        })),
+      peers: await Promise.all([...peers.current.values()].map((link) => link.stats())),
+    });
+    Object.assign(window, { inflixCallStats: diagnostics });
+    return () => {
+      Reflect.deleteProperty(window, 'inflixCallStats');
+      socket.off('call:signal', signal);
+      socket.off('disconnect', disconnect);
+      network?.removeEventListener('change', networkChange);
+      window.removeEventListener('online', resume);
+      window.removeEventListener('pageshow', resume);
+      document.removeEventListener('visibilitychange', resume);
+    };
+  }, [myId]);
   useEffect(() => {
-    if (!inCall) return;
-    // Keep connections to people who are briefly offline; their media flows peer-to-peer meanwhile.
-    const present = people.filter((p) => p.id !== myId && p.inCall);
-    for (const p of present) {
-      if (!p.online) {
-        offline.current.add(p.id);
-        continue;
-      }
-      const back = offline.current.delete(p.id);
-      const peer = ensurePeer(p.id, { announce: true });
-      // A restart attempted while they were offline couldn't reach them; try again now.
-      if (back && peer.offerer && peer.pc.connectionState !== 'connected') peer.pc.restartIce();
+    // Only trust the participant state in the acknowledged rejoin. A device
+    // may have ended or been granted while room:join was in flight.
+    if (!connected) {
+      ready.current = false;
+      return;
     }
-    for (const id of [...peers.current.keys()]) if (!present.some((p) => p.id === id)) dropPeer(id);
-  }, [people, myId, inCall, ensurePeer, dropPeer]);
+    if (ready.current) return;
+    ready.current = true;
+    const me = people.find((person) => person.id === myId);
+    registered.current = !!me?.inCall && active.current;
+    if (registered.current) setInCall(true);
+    if (
+      me &&
+      (me.inCall !== active.current || me.mic !== callState.mic || me.camera !== callState.camera)
+    )
+      void status();
+  }, [connected, status, people, myId]);
   useEffect(() => {
-    // The room connection drops now and then (hosting limits connections to about 5 minutes).
+    if (!connected || !inCall || !registered.current) return;
+    const present = new Set<string>();
+    for (const person of people) {
+      const id = person.id;
+      if (id === myId || !person.inCall) continue;
+      present.add(id);
+      let link = peers.current.get(id);
+      if (!link && person.online) {
+        link = callPeer({
+          to: id,
+          offerer: myId < id,
+          outgoing,
+          show: (value) => setStreams((previous) => ({ ...previous, [id]: value })),
+          failed: (value) => {
+            setFailedPeers((previous) =>
+              value
+                ? [...new Set([...previous, id])]
+                : previous.includes(id)
+                  ? previous.filter((p) => p !== id)
+                  : previous,
+            );
+            if (value) {
+              setStreams((previous) => {
+                const next = { ...previous };
+                delete next[id];
+                return next;
+              });
+              notify('A call connection failed. Try another network or rejoin the call.');
+            }
+          },
+        });
+        peers.current.set(id, link);
+      }
+      link?.setOnline(person.online);
+      link?.expectMedia(person.mic, person.camera);
+      if (link && person.online) {
+        waiting.current.get(id)?.forEach(link.receive);
+        waiting.current.delete(id);
+      }
+    }
+    for (const id of peers.current.keys())
+      if (!present.has(id)) {
+        waiting.current.delete(id);
+        dropPeer(id);
+      }
+  }, [connected, confirmation, inCall, people, myId, outgoing, dropPeer, notify]);
+  useEffect(() => {
     // Calls are peer-to-peer, so they keep going; App re-sends our call status when it rejoins.
-    const hide = () => {
-      if (active.current) socket.emit('call:status', { inCall: false, mic: false, camera: false });
+    const hide = (event: PageTransitionEvent) => {
+      if (!event.persisted && active.current && socket.connected)
+        socket.emit('call:status', { inCall: false, mic: false, camera: false });
     };
     window.addEventListener('pagehide', hide);
     return () => window.removeEventListener('pagehide', hide);
@@ -289,11 +307,14 @@ export function useCall(myId: string, people: Person[], notify: (message: string
   useEffect(
     () => () => {
       generation.current++;
+      registered.current = false;
+      waiting.current.clear();
+      statusVersion.current++;
       active.current = false;
       Object.assign(callState, { inCall: false, mic: false, camera: false });
       stream.current.getTracks().forEach((t) => t.stop());
       standIns.current?.stop();
-      for (const peer of peers.current.values()) peer.pc.close();
+      for (const peer of peers.current.values()) peer.close();
       peers.current.clear();
     },
     [],
@@ -319,16 +340,20 @@ export function useCall(myId: string, people: Person[], notify: (message: string
     for (const track of granted.getTracks()) {
       stream.current.addTrack(track);
       track.onended = () => {
-        void send(kind);
-        void status().catch(() => {});
+        if (generation.current !== currentGeneration) return;
+        stream.current.removeTrack(track);
+        send();
+        void status();
         setLocalStream(new MediaStream(stream.current.getTracks()));
       };
     }
-    await send(kind);
+    send();
     setLocalStream(new MediaStream(stream.current.getTracks()));
   }
   async function toggle(kind: 'audio' | 'video') {
-    if (busy) return;
+    if (toggling.current) return;
+    toggling.current = true;
+    const epoch = generation.current;
     setBusy(true);
     try {
       // Made here, in the tap itself: phones only let sound start from one.
@@ -339,10 +364,11 @@ export function useCall(myId: string, people: Person[], notify: (message: string
       if (track && kind === 'video') {
         track.stop();
         stream.current.removeTrack(track);
-        await send(kind);
+        send();
         setLocalStream(new MediaStream(stream.current.getTracks()));
       } else if (track) track.enabled = !track.enabled;
       else await addTrack(kind);
+      if (epoch !== generation.current) return;
       if (!stream.current.getTracks().some((t) => t.readyState === 'live')) {
         await status();
         return;
@@ -363,6 +389,7 @@ export function useCall(myId: string, people: Person[], notify: (message: string
         standIns.current?.stop();
         standIns.current = null;
       }
+      toggling.current = false;
       setBusy(false);
     }
   }

@@ -58,6 +58,34 @@ test('Redis shares room state and Socket.IO events across independent servers', 
     assert.equal(joined.ok, true, joined.error);
     assert.equal(joined.room.participants.length, 2);
     assert.equal(JSON.stringify(joined.room).includes(hostIdentity.token), false);
+    const call = { inCall: true, mic: true, camera: false };
+    const setup = { to: guestIdentity.id, revision: 7, rebuild: true,
+      description: { type: 'offer', sdp: 'v=0\r\n' } };
+    assert.equal((await emit(host, 'call:status', call)).ok, true);
+    assert.equal((await emit(host, 'call:signal', setup)).ok, false);
+    assert.equal((await emit(guest, 'call:status', call)).ok, true);
+    const receivedSignals = [];
+    const receive = data => receivedSignals.push(data);
+    guest.on('call:signal', receive);
+    const packets = [setup, ...Array.from({ length: 10 }, (_, i) => ({
+      to: guestIdentity.id, revision: 7, candidate: { candidate: 'test-' + i },
+    }))];
+    const replies = await Promise.all(packets.map(data => emit(host, 'call:signal', data)));
+    assert.ok(replies.every(reply => reply.ok));
+    const answer = next(host, 'call:signal');
+    assert.ok((await emit(guest, 'call:signal', {
+      to: hostIdentity.id, revision: 7, description: { type: 'answer', sdp: 'v=0\r\n' },
+    })).ok);
+    assert.equal((await answer).description.type, 'answer');
+    const recovery = next(host, 'call:signal');
+    await emit(guest, 'call:signal', { to:hostIdentity.id, recover:true, revision:7 });
+    assert.equal((await recovery).recover, true);
+    guest.off('call:signal', receive);
+    assert.deepEqual(receivedSignals, packets.map(({to, ...packet}) => ({...packet, from: hostIdentity.id})));
+    await Promise.all([emit(guest, 'call:status', {...call, camera:true}),
+      emit(guest, 'call:status', {...call, inCall:false})]);
+    assert.equal((await emit(host, 'call:signal', setup)).ok, false);
+    await emit(host, 'call:status', {...call, inCall:false});
     assert.equal((await emit(guest, 'room:theme', { name: 'Indigo' })).ok, false);
     const themed = next(guest, 'room:state');
     assert.equal((await emit(host, 'room:theme', { name: 'Indigo' })).ok, true);

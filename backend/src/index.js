@@ -1,3 +1,4 @@
+import { emailHandler } from './engagement/http.js';
 import { worldHandler, scheduleWorldCleanup } from './world/http.js';
 import express from 'express';
 import { rumbleHandler } from './rumble.js';
@@ -128,6 +129,7 @@ app.use((_req, res, next) => {
 });
 
 // Authentication API
+app.all('/api/email', express.json({ limit: '2kb' }), emailHandler);
 app.post('/api/world', express.json({ limit: '160kb' }), worldHandler);
 scheduleWorldCleanup();
 app.all('/api/auth/:action', express.json({ limit: '16kb' }), authHandler);

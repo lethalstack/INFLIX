@@ -27,13 +27,14 @@ export const callState = {
 export async function request<T = Record<string, never>>(
   event: string,
   data: unknown = {},
+  timeoutMs = 10000,
 ): Promise<T> {
   if (!socket.connected) {
     throw new Error('Connecting to your room. Please try again in a moment.');
   }
 
   const response = await socket
-    .timeout(10000)
+    .timeout(timeoutMs)
     .emitWithAck(event, data)
     .catch(() => {
       throw new Error('The connection took too long. Please try again.');

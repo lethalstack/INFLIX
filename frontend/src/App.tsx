@@ -432,6 +432,7 @@ export default function App() {
   useEffect(() => {
     if (room || pathCode()) return;
     const open = (kind: string) => {
+      if (kind === 'requests') setWorldTarget({ section: 'Requests' });
       if (kind === 'direct' || kind === 'post')
         setWorldTarget({ section: kind === 'direct' ? 'Connections' : 'Discovery' });
     };

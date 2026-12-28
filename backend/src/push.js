@@ -1,3 +1,4 @@
+import { movieCopy, onlineCopy, onlineVariant } from './pushCopy.js';
 import { hashAuthToken } from './auth/services/security.js';
 import webPush from 'web-push';
 import { createHash } from 'node:crypto';
@@ -82,7 +83,7 @@ const sessions = `LEFT JOIN auth_sessions s ON d.session=s.id AND s.revoked_at I
   AND s.expires_at>unixepoch() LEFT JOIN auth_users u ON u.id=s.user_id AND u.deleted_at IS NULL`;
 
 const hour = 3600000;
-export function invitation(title, preferred = '', remaining = null) {
+export function invitation(title, preferred = '', remaining = null, device = '') {
   if (remaining !== null) {
     const minutes = Math.ceil(remaining / 60000);
     const left =
@@ -94,16 +95,7 @@ export function invitation(title, preferred = '', remaining = null) {
       body: 'This invite rides off in ' + left + '. Still in? Say hey in INFLIX World 🤠',
     };
   }
-  const tonight = /^tonight[.!?]?$/i.test(preferred.trim()) ? ' tonight' : '';
-  return {
-    title: '🍿 Shotgun on the couch?',
-    body:
-      'Someone wants to watch “' +
-      title +
-      '”' +
-      tonight +
-      '. Wanna join? Say hey in INFLIX World 👋',
-  };
+  return movieCopy(title, preferred, device);
 }
 
 // Claim each post and enqueue its current audience in one transaction across workers.
@@ -167,7 +159,7 @@ export async function queueParty(query, user, receipt, now) {
 }
 
 // One transition across tabs and devices. A brief network drop should not page friends again.
-export async function queueOnline(query, user, now) {
+export async function queueOnline(query, user, now, seen) {
   if (!pushKey()) return;
   const claim = await query(
     `INSERT INTO world_online_alerts(user,sent) VALUES(?,?)
@@ -177,16 +169,16 @@ export async function queueOnline(query, user, now) {
     now - hour,
   );
   if (!claim.rowsAffected) return;
-  await queueFriends(query, user, now, 'online');
+  await queueFriends(query, user, now, 'online', onlineVariant(now, seen));
 }
 
-async function queueFriends(query, user, now, kind) {
+async function queueFriends(query, user, now, kind, variant = Math.floor(Math.random() * 3)) {
   await query(
     `INSERT OR IGNORE INTO push_jobs(device,event,payload,due,expires)
     SELECT d.device,?,?,?,? FROM push_devices d ${sessions}
     JOIN world_connections c ON c.active=1 AND ((c.a=? AND c.b=u.id) OR (c.b=? AND c.a=u.id))`,
     kind + ':' + user + ':' + now,
-    JSON.stringify({ kind, user, variant: Math.floor(Math.random() * 3) }),
+    JSON.stringify({ kind, user, variant }),
     now,
     now + 90000,
     user,
@@ -247,16 +239,11 @@ async function deliver(job, send) {
     );
     if (!friend) return;
     const name = JSON.parse(friend.details).name || 'A friend';
-    const options = event.kind === 'party' ? [
+    [event.title, event.body] = event.kind === 'party' ? [
       [name + ' created a room 🍿', 'Say hi and ask to join movie night!'],
       ['🎬 ' + name + ' started a watch party', 'Pop into Connections and ask for an invite.'],
       ['✨ New room from ' + name, 'Time for a movie? Send a wave and join the fun.'],
-    ] : [
-      [name + ' is online 👋', 'Got a minute? Come say hi!'],
-      [name + ' is online 🌟', 'Catch up in Connections. What’s on your watchlist?'],
-      [name + ' is online 🎉', 'Good time for a movie together? Send a message!'],
-    ];
-    [event.title, event.body] = options[event.variant ?? 0];
+    ][event.variant ?? 0] : onlineCopy(name, event.variant ?? 0, job.device);
     delete event.variant;
     delete event.user;
   } else if (event.kind === 'direct') {
@@ -291,12 +278,10 @@ async function deliver(job, send) {
     job.expires = Math.min(job.expires, post.expires_at);
     const remaining = post.expires_at - Date.now();
     if (remaining <= 0) return;
-    Object.assign(event, invitation(post.title, post.preferred, event.reminder ? remaining : null));
-    const variant = parseInt(hash(event.id).slice(0, 2), 16) % 3;
+    Object.assign(event, invitation(post.title, post.preferred, event.reminder ? remaining : null, job.device));
     if (event.reminder) {
+      const variant = parseInt(hash(event.id).slice(0, 2), 16) % 3;
       event.title = ['⏳ Last call for', '⏰ Still up for', '🌙 One more chance to catch'][variant] + ' “' + post.title + '”';
-    } else {
-      event.title = ['🍿 Shotgun on the couch?', '🎞️ New movie night invite!', '🎟️ Who’s watching together?'][variant];
     }
   }
   const subscription = JSON.parse(device.subscription);

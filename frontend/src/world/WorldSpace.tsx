@@ -1,3 +1,4 @@
+import EmailSettings from '../EmailSettings';
 import UnreadBadge from './UnreadBadge';
 import type { WorldCache } from './WorldCache';
 import { ButtonLoading } from '../Loading';
@@ -700,14 +701,23 @@ export default function WorldSpace({ counts, account, section, room, description
     const mark = () => {
       if (!document.hidden)
         void api(account, 'read', { id: chat, through: last })
-          .then(() => window.dispatchEvent(new Event('inflix-read'))).catch(() => {
+          .then(() => {
+            // Back navigation can restore a snapshot taken before this read.
+            // Never clear a newer message that arrived while it was in flight.
+            cache.delete('Connections');
+            setInbox((old) => old && ({
+              ...old,
+              connections: old.connections?.map((c) => c === current ? { ...c, unread: 0 } : c),
+            }));
+            window.dispatchEvent(new Event('inflix-read'));
+          }).catch(() => {
           /* Retry with the next snapshot. */
         });
     };
     mark();
     document.addEventListener('visibilitychange', mark);
     return () => document.removeEventListener('visibilitychange', mark);
-  }, [account, chat, last, current, profile, offset, preview]);
+  }, [account, chat, last, current, profile, offset, preview, cache]);
   const self = data?.people[account];
   const who = profile ? data?.people[profile] : self;
   const post = typeof editing === 'object' ? editing : undefined;
@@ -744,6 +754,7 @@ export default function WorldSpace({ counts, account, section, room, description
     favourites: Heart,
     bio: Film,
   };
+  const [emailOpen, showEmail] = useState(false);
   const profileView = who ? (
     <div className="ws-profile">
       <div className="ws-identity">
@@ -759,6 +770,12 @@ export default function WorldSpace({ counts, account, section, room, description
           </button>
         )}
       </div>
+      {!profile && !preview && section === 'My Profile' && (
+        <details className="email-panel" onToggle={e => showEmail(e.currentTarget.open)}>
+          <summary>Email notifications</summary>
+          {emailOpen && <EmailSettings key={account} account={account} />}
+        </details>
+      )}
       {who.bio && <p>{who.bio}</p>}
       <dl>
         {keys.map((k) => {

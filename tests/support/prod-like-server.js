@@ -31,9 +31,25 @@ class SlowRedis extends MockRedis {
   }
 }
 
+const calls = process.env.INFLIX_TEST_CALLS === '1';
+const dist = path.resolve(calls ? 'test-results-calls/dist' : 'dist');
+if (calls) {
+  const { build } = await import('vite');
+  await build({
+    define: {
+      'import.meta.env.VITE_SOCKET_PATH': JSON.stringify('/api/socket'),
+      'import.meta.env.VITE_SOCKET_ORIGIN': JSON.stringify(''),
+    },
+    build: { outDir: dist },
+    logLevel: 'error',
+  });
+}
 const app = express();
 const server = createServer(app);
-const io = new Server(server, { maxHttpBufferSize: 100_000 });
+const io = new Server(server, {
+  maxHttpBufferSize: 100_000,
+  ...(calls ? { path: '/api/socket', transports: ['websocket'] } : {}),
+});
 const { redis } = await attachRedisRooms(io, {
   redisUrl: 'redis://127.0.0.1:6379/9',
   RedisClass: SlowRedis,
@@ -52,8 +68,8 @@ app.post('/api/test/drop-all', async (req, res) => {
   res.json({ dropped: sockets.length, busyMs });
 });
 app.get('/api/ice', (_req, res) => res.json({ iceServers: [] }));
-app.use(express.static('dist'));
-app.get('/{*path}', (_req, res) => res.sendFile(path.resolve('dist/index.html')));
-server.listen(Number(process.env.PORT) || 3001, () =>
+app.use(express.static(dist));
+app.get('/{*path}', (_req, res) => res.sendFile(path.join(dist, 'index.html')));
+server.listen(Number(process.env.PORT) || 3001, calls ? '127.0.0.1' : undefined, () =>
   console.log(`Production-like server on ${process.env.PORT || 3001} (Redis latency ~${delay}ms)`),
 );

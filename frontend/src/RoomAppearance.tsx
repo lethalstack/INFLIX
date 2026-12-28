@@ -1,3 +1,4 @@
+import EmailSettings from './EmailSettings';
 import { ButtonLoading } from './Loading';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -17,6 +18,7 @@ import {
   Eye,
   ChevronLeft,
   Palette,
+  Mail,
   LogOut,
   User,
 } from 'lucide-react';
@@ -249,7 +251,7 @@ function Settings({
     }
   }
   const [category, options] = entries[group];
-  const tabs = user ? ['Theme', 'Change name', 'Log out'] : ['Theme'];
+  const tabs = user ? ['Theme', 'Change name', 'Email', 'Log out'] : ['Theme'];
   return (
     <dialog
       ref={dialog}
@@ -278,7 +280,7 @@ function Settings({
           </header>
           <nav aria-label="Settings pages">
             {tabs.map((tab, i) => {
-              const Icon = [Palette, User, LogOut][i];
+              const Icon = [Palette, User, Mail, LogOut][i];
               return (
                 <button
                   key={tab}
@@ -417,6 +419,7 @@ function Settings({
               </div>
             </>
           )}
+          {page === 'Email' && user && <EmailSettings key={user.id} account={user.id} />}
           {page === 'Change name' && (
             <form
               onSubmit={(e) => {

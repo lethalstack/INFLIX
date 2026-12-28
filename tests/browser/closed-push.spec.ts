@@ -1,3 +1,4 @@
+import { movieCopy, onlineCopy, onlineVariant } from '../../backend/src/pushCopy.js';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium, test, expect } from '@playwright/test';
 
@@ -48,10 +49,14 @@ test('push wakes a stopped worker with all INFLIX windows closed', async ({
       await protocol.send('ServiceWorker.stopAllWorkers');
       await expect.poll(() => status).toBe('stopped');
       expect(context.pages().map((p) => p.url())).toEqual(['about:blank']);
+      let title = kind;
+      let body = 'Test alert';
+      if (kind === 'online') [title, body] = onlineCopy('Tyler', onlineVariant(Date.now(), 0), 'test');
+      if (kind === 'post') ({ title, body } = movieCopy('Jersey', 'Tonight', 'test'));
       const data = JSON.stringify({
         kind: kind === 'reminder' ? 'post' : kind,
-        title: kind,
-        body: 'Test alert',
+        title,
+        body,
         id: 'movie',
       });
       await protocol.send('ServiceWorker.deliverPushMessage', { origin, registrationId, data });
@@ -62,10 +67,10 @@ test('push wakes a stopped worker with all INFLIX windows closed', async ({
           return worker?.evaluate(async () => {
             const registration = (self as unknown as { registration: ServiceWorkerRegistration })
               .registration;
-            return (await registration.getNotifications()).map((n) => n.title);
+            return (await registration.getNotifications()).map((n) => [n.title, n.body]);
           });
         })
-        .toContain(kind);
+        .toContainEqual([title, body]);
     }
   } finally {
     await context.close();

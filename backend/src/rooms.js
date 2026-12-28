@@ -29,6 +29,15 @@ export const callSchema = z
   .object({ inCall: z.boolean(), mic: z.boolean(), camera: z.boolean() })
   .transform((call) => (call.inCall ? call : offCall))
   .default(offCall);
+// Optional for clients predating generation-aware call negotiation.
+export const callSignalSchema = z.object({
+  to: z.string().uuid(),
+  revision: z.number().int().safe().nonnegative().optional(),
+  rebuild: z.boolean().optional(),
+  recover: z.boolean().optional(),
+  description: z.object({ type: z.enum(['offer', 'answer']), sdp: z.string().max(65536) }).optional(),
+  candidate: z.record(z.unknown()).optional(),
+});
 const mediaSchema = z.object({
   title: z.string().trim().min(1).max(100),
   url: z
@@ -621,20 +630,15 @@ export function attachRooms(
     });
     event('call:signal', (data) => {
       const room = current();
-      const input = z
-        .object({
-          to: z.string().uuid(),
-          description: z
-            .object({ type: z.enum(['offer', 'answer']), sdp: z.string().max(65536) })
-            .optional(),
-          candidate: z.record(z.unknown()).optional(),
-        })
-        .parse(data);
+      const input = callSignalSchema.parse(data);
       const target = room.people.get(input.to);
       if (!room.people.get(socket.data.personId).inCall || !target?.online || !target.inCall)
         throw new Error('That person is not in the call.');
       io.to(target.socketId).emit('call:signal', {
         from: socket.data.personId,
+        revision: input.revision,
+        rebuild: input.rebuild,
+        recover: input.recover,
         description: input.description,
         candidate: input.candidate,
       });

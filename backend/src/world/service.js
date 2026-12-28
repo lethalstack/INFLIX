@@ -81,7 +81,7 @@ export async function worldAction(user, input, clock = Date.now) {
         const before = await one('SELECT visible,seen FROM world_profiles WHERE user=?', user);
         if (before?.visible && now - before.seen >= 90000) {
           result.audience = {};
-          await queueOnline(run, user, now);
+          await queueOnline(run, user, now, before.seen);
         }
         await run(
           'INSERT INTO world_profiles(user,seen) VALUES(?,?) ON CONFLICT(user) DO UPDATE SET seen=excluded.seen',

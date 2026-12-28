@@ -60,7 +60,7 @@ export function AlertButton({ compact = false }: { compact?: boolean }) {
 
 // Two short, overlapping glass transients with a softer, lower room-chat variant.
 let audio: AudioContext | undefined;
-const lastTone = { created: 0, ended: 0, join: 0, leave: 0, message: 0 };
+const lastTone = { call: 0, created: 0, ended: 0, join: 0, leave: 0, message: 0 };
 function unlock() {
   if (!window.AudioContext || muted()) return;
   try {
@@ -70,9 +70,9 @@ function unlock() {
     /* Visual notifications still work without audio. */
   }
 }
-export function chime(kind: 'room' | 'direct' | 'post' | 'join' | 'leave' | 'created' | 'ended') {
+export function chime(kind: 'call' | 'room' | 'direct' | 'post' | 'join' | 'leave' | 'created' | 'ended') {
   // A fast room response can arrive before the browser finishes unlocking audio.
-  if ((kind === 'join' || kind === 'created') && audio?.state === 'suspended' && !muted() && !document.hidden) {
+  if ((kind === 'call' || kind === 'join' || kind === 'created') && audio?.state === 'suspended' && !muted() && !document.hidden) {
     const context = audio;
     const deadline = performance.now() + 1200;
     void context.resume().then(() => {
@@ -80,7 +80,7 @@ export function chime(kind: 'room' | 'direct' | 'post' | 'join' | 'leave' | 'cre
     }).catch(() => {});
     return;
   }
-  const group = kind === 'created' || kind === 'ended' || kind === 'join' || kind === 'leave' ? kind : 'message';
+  const group = kind === 'call' || kind === 'created' || kind === 'ended' || kind === 'join' || kind === 'leave' ? kind : 'message';
   if (
     !audio ||
     audio.state !== 'running' ||
@@ -92,7 +92,13 @@ export function chime(kind: 'room' | 'direct' | 'post' | 'join' | 'leave' | 'cre
   lastTone[group] = Date.now();
   const base = kind === 'leave' ? 380 : kind === 'join' ? 415 : kind === 'room' ? 640 : kind === 'direct' ? 800 : 720;
   const start = audio.currentTime;
-  for (const [delay, ratio, volume, decay] of kind === 'created' ? [
+  for (const [delay, ratio, volume, decay] of kind === 'call' ? [
+    // A brief double pulse for a call invitation, independent of chat alerts.
+    [0, 0.8, 0.055, 0.16],
+    [0.09, 1, 0.046, 0.18],
+    [0.26, 0.8, 0.05, 0.16],
+    [0.35, 1, 0.043, 0.28],
+  ] : kind === 'created' ? [
     [0, 0.6, 0.048, 0.21],
     [0.105, 0.9, 0.04, 0.34],
   ] : kind === 'ended' ? [

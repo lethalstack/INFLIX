@@ -1,3 +1,4 @@
+import { choose, movieCopy, onlineCopy, onlineVariant } from '../backend/src/pushCopy.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
@@ -85,7 +86,20 @@ test('alerts target the right devices, skip edits and reads, and retire expired 
     delivered.map(([url]) => url),
     [endpoint('b')],
   );
-  assert.match(delivered[0][1].title, /Rakesh is online/);
+  const alert = delivered[0][1];
+  assert.deepEqual(Object.keys(alert).sort(), ['body', 'kind', 'title']);
+  assert.equal(alert.kind, 'online');
+  assert.match(alert.title + alert.body, /Rakesh/);
+  // Even with an expired cooldown, a continuously online friend should stay quiet.
+  await sql("UPDATE world_online_alerts SET sent=0 WHERE user='a'");
+  await act('a', 'heartbeat');
+  assert.equal(await deliverBatch(send), 0);
+  await sql("UPDATE world_profiles SET seen=? WHERE user='a'", Date.now() - 25 * 3600000);
+  await act('a', 'heartbeat');
+  await deliverBatch(send);
+  assert.equal(delivered.length, 2);
+  assert.match(delivered[1][1].title + delivered[1][1].body, /back|returned/);
+  assert.notEqual(delivered[1][1].title, alert.title);
   delivered.length = 0;
   await act('a', 'party', '', { receipt: partyReceipt('b') });
   assert.equal(await deliverBatch(send), 0);
@@ -198,4 +212,77 @@ test('closed app shows World alerts and opens Connections when tapped', async ()
     await task;
     assert.equal(opened, '/#alert-direct');
   }
+});
+
+test('movie and online copy rotate complete pairs per device and preserve literal input', () => {
+  const name = 'Luna $& 🎥';
+  const previous = new Map();
+  for (let i = 0; i < 30; i++) {
+    for (const device of ['one', 'two']) {
+      const { title, body } = movieCopy(name, 'Tonight', device);
+      const [headline, message] = onlineCopy(name, 2, device);
+      assert.ok(body.includes('“' + name + '” tonight'));
+      assert.ok((headline + message).includes(name));
+      const lines = [title, body, headline, message];
+      lines.forEach((line, j) => assert.notEqual(line, previous.get(device)?.[j]));
+      previous.set(device, lines);
+    }
+  }
+  assert.doesNotMatch(movieCopy('A\nB', 'Saturday', 'one').body, /tonight|\n/);
+});
+
+test('online copy uses the INFLIX local clock and a real previous visit for returns', () => {
+  for (const [time, period] of [['04:59',3],['05:00',0],['11:59',0],['12:00',1],['16:59',1],['17:00',2],['21:59',2],['22:00',3]]) {
+    const now = Date.parse('2026-01-01T' + time + ':00+05:30');
+    assert.equal(onlineVariant(now, 0), period);
+    assert.equal(onlineVariant(now, now - 86399999), period);
+    assert.equal(onlineVariant(now, now - 86400000), 4);
+  }
+});
+
+test('empty and single-choice copy pools remain usable', () => {
+  const only = ['Title', 'Body'];
+  assert.equal(choose('small', [], only), only);
+  assert.equal(choose('small', [only]), only);
+  assert.equal(choose('small', [only]), only);
+});
+
+test('every preview fits long labels without splitting joined emoji', (t) => {
+  const random = t.mock.method(Math, 'random');
+  const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+  const emoji = '👩🏽‍🚀';
+  const input = '\u202eA\n  B ' + emoji.repeat(60);
+  const titles = new Set();
+  function check([title, body]) {
+    titles.add(title);
+    assert.ok([...segmenter.segment(title)].length <= 30, title);
+    assert.ok([...segmenter.segment(body)].length <= 65, body);
+    const text = title + body;
+    assert.ok(text.includes('A B ' + emoji));
+    assert.ok(text.includes(emoji + '…'));
+    assert.doesNotMatch(text.replaceAll(emoji, ''), /[\u202e\n👩🏽‍🚀]/u);
+  }
+  for (let i = 0; i < 10; i++) {
+    random.mock.mockImplementation(() => (i + 0.5) / 10);
+    const { title, body } = movieCopy(input, ' ToNight! ', 'preview-' + i);
+    assert.ok(body.includes('” tonight'));
+    check([title, body]);
+  }
+  for (let period = 0; period < 5; period++) {
+    for (let i = 0; i < 5; i++) {
+      random.mock.mockImplementation(() => (i + 0.5) / 5);
+      check(onlineCopy(input, period, 'preview-' + period + '-' + i));
+    }
+  }
+  assert.equal(titles.size, 35);
+});
+
+test('missing scheduling hints and invalid timestamps are safe', () => {
+  const morning = Date.parse('2026-01-01T09:00:00+05:30');
+  for (const value of [null, undefined, NaN, Infinity, -1, {}, 'Tomorrow']) {
+    assert.doesNotMatch(movieCopy('Jersey', value, 'missing').body, /tonight/);
+    assert.equal(onlineVariant(morning, value), 0);
+    assert.equal(onlineVariant(value, morning), 1);
+  }
+  assert.equal(onlineVariant(morning, morning + 1000), 0);
 });

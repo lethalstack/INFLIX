@@ -435,7 +435,13 @@ export default function WatchRoom({
     };
   }, [mediaUrl]);
   const chatList = useRef<HTMLDivElement>(null);
-  const call = useCall(identity.id, room.participants, notify);
+  const lastAudioHint = useRef(-Infinity);
+  const onAudioBlocked = useCallback(() => {
+    if (performance.now() - lastAudioHint.current < 15000) return;
+    lastAudioHint.current = performance.now();
+    notify('Tap anywhere to hear the call.');
+  }, [notify]);
+  const call = useCall(identity.id, room.participants, notify, connected);
   const screen = useScreenShare(room, identity.id, notify);
   const allowRequests = room.screenRequests === true;
   const applicant = isHost && allowRequests && room.participants.find(p =>
@@ -561,14 +567,18 @@ export default function WatchRoom({
     previousMembers.current = next;
   }, [room.participants, identity.id, pushNotice]);
   const callerIds = room.participants
-    .filter((p) => p.inCall && p.online && p.id !== identity.id)
-    .map((p) => p.id)
+    .filter((p) => p.inCall && p.id !== identity.id)
+    .map((p) => p.id + (p.online ? '+' : '-'))
     .join();
   const knownCallers = useRef<Set<string> | null>(null);
   useEffect(() => {
     const callers = room.participants.filter((p) => p.inCall && p.online && p.id !== identity.id);
     const known = knownCallers.current;
-    knownCallers.current = new Set(callers.map((p) => p.id));
+    // Preserve known callers through a brief signaling outage. Only a new
+    // call invitation should ring, never a mute, camera change or reconnect.
+    knownCallers.current = new Set(room.participants
+      .filter(p => p.id !== identity.id && p.inCall && (p.online || known?.has(p.id)))
+      .map(p => p.id));
     // On arriving, it's who is already on the call; after that, whoever joins it.
     const joined = known ? callers.filter((p) => !known.has(p.id)) : callers;
     if (!joined.length) return;
@@ -582,6 +592,7 @@ export default function WatchRoom({
       ? `${names} joined the call`
       : `${names} ${joined.length === 1 ? 'is' : 'are'} on the call`;
     const text = call.inCall ? 'Say hello!' : 'Join to talk while you watch.';
+    if (!call.inCall) chime('call');
     systemNotify(title, text, 'inflix-call');
     pushNotice(
       {
@@ -1021,6 +1032,7 @@ useEffect(() => {
       host={person.id === room.hostId}
       stream={person.id === identity.id ? call.localStream : call.streams[person.id]}
       speakers={speakers}
+      onAudioBlocked={onAudioBlocked}
       failed={person.online && call.failedPeers.includes(person.id)}
       silent={silent}
       focused={silent && focused?.id === person.id}
@@ -1439,11 +1451,13 @@ useEffect(() => {
                   className={panel === tab.id ? 'active' : ''}
                   onClick={() => setPanel(tab.id)}
                 >
-                  <tab.icon size={15} />
+                  <i className="room-tab-symbol">
+                    <tab.icon size={15} />
+                    {tab.id === 'chat' && unread > 0 && (
+                      <small aria-label={`${unread} unread`}>{unread > 99 ? '99+' : unread}</small>
+                    )}
+                  </i>
                   {tab.label}
-                  {tab.id === 'chat' && unread > 0 && (
-                    <small aria-label={`${unread} unread`}>{unread > 99 ? '99+' : unread}</small>
-                  )}
                 </button>
               ))}
             </div>
@@ -1807,13 +1821,15 @@ useEffect(() => {
               aria-pressed={panel === p.id}
               title={p.label}
             >
-              <p.icon size={19} strokeWidth={1.75} />
+              <i className="room-tab-symbol">
+                <p.icon size={19} strokeWidth={1.75} />
+                {p.id === 'chat' && unread > 0 && (
+                  <small className="dock-badge" aria-label={`${unread} unread`}>
+                    {unread > 99 ? '99+' : unread}
+                  </small>
+                )}
+              </i>
               <span>{p.label}</span>
-              {p.id === 'chat' && unread > 0 && (
-                <small className="dock-badge" aria-label={`${unread} unread`}>
-                  {unread > 99 ? '99+' : unread}
-                </small>
-              )}
             </button>
           ))}
         </div>

@@ -3911,3 +3911,16 @@ html body .account-dialog input:-webkit-autofill:focus {
     to { transform: translateX(calc(100% + 24px)); opacity: 0; }
   }
 }
+
+.room-tab-symbol {
+  display: inline-flex;
+  position: relative;
+  flex: none;
+}
+.watch-app .room-tab-symbol .dock-badge,
+.watch-app .drawer-tabs > button .room-tab-symbol small {
+  position: absolute;
+  top: -7px;
+  right: -6px;
+  white-space: nowrap;
+}

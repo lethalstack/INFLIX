@@ -13,6 +13,7 @@ export async function iceServers() {
         `https://rtc.live.cloudflare.com/v1/turn/keys/${keyId}/credentials/generate-ice-servers`,
         {
           method: 'POST',
+          signal: AbortSignal.timeout(4500),
           headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({ ttl: 86400 }),
         },
@@ -27,8 +28,8 @@ export async function iceServers() {
           urls: [server.urls].flat().filter((url) => !/:53(\?|$)/.test(url)),
         }))
         .filter((server) => server.urls.length);
-    } catch (error) {
-      console.error('Could not get TURN credentials; calls fall back to STUN:', error);
+    } catch {
+      console.error('Could not get TURN credentials; using fallback ICE configuration.');
     }
   }
   try {

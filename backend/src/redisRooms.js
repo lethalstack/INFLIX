@@ -16,6 +16,7 @@ import {
   STATE_MESSAGES,
   avatarSchema,
   callSchema,
+  callSignalSchema,
   deniedMessage,
   fileSignalSchema,
   finishFile,
@@ -279,7 +280,9 @@ export async function attachRedisRooms(
     let windowStart = Date.now(),
       count = 0,
       signals = 0,
-      signalQueue = Promise.resolve();
+      signalQueue = Promise.resolve(),
+      statusQueue = Promise.resolve();
+    const callQueues = new Map();
     const event = (name, handler) =>
       socket.on(name, (data, ack) => {
         const reply = typeof ack === 'function' ? ack : () => {};
@@ -314,9 +317,26 @@ export async function attachRedisRooms(
             });
           }
         };
-        // Relay signals in the order they were sent; WebRTC negotiation depends on it.
-        if (name.endsWith(':signal')) {
+        // Preserve order per recipient without blocking another peer's offer
+        // behind an entire burst of Redis candidate lookups.
+        if (name === 'call:signal' && typeof data?.to === 'string' && data.to.length === 36) {
+          const target = data.to;
+          if (!callQueues.has(target) && callQueues.size >= MAX_PARTICIPANTS) {
+            reply({ ok: false, error: 'Too many pending call recipients.' });
+            return;
+          }
+          const previous = callQueues.get(target) || Promise.resolve();
+          const next = track(previous.then(run));
+          callQueues.set(target, next);
+          const release = () => {
+            if (callQueues.get(target) === next) callQueues.delete(target);
+          };
+          next.then(release, release);
+        } else if (name.endsWith(':signal')) {
           signalQueue = track(signalQueue.then(run));
+        } else if (name === 'call:status') {
+          // A late write must never undo a newer mute or leave on this socket.
+          statusQueue = track(statusQueue.then(run));
         } else {
           track(run());
         }
@@ -780,21 +800,16 @@ export async function attachRedisRooms(
       );
     });
     event('call:signal', async (data) => {
-      const input = z
-        .object({
-          to: z.string().uuid(),
-          description: z
-            .object({ type: z.enum(['offer', 'answer']), sdp: z.string().max(65536) })
-            .optional(),
-          candidate: z.record(z.unknown()).optional(),
-        })
-        .parse(data);
+      const input = callSignalSchema.parse(data);
       const room = await current(),
         target = room.people[input.to];
       if (!room.people[socket.data.personId].inCall || !target?.online || !target.inCall)
         throw new Error('That person is not in the call.');
       io.to(target.socketId).emit('call:signal', {
         from: socket.data.personId,
+        revision: input.revision,
+        rebuild: input.rebuild,
+        recover: input.recover,
         description: input.description,
         candidate: input.candidate,
       });

@@ -8,10 +8,17 @@ export function mediaConfiguration() {
     .then(async response => {
       if (!response.ok) throw new Error('ICE configuration unavailable');
       const config: RTCConfiguration = await response.json();
-      if (!config.iceServers?.length) throw new Error('Missing ICE servers');
-      if (config.iceServers.some(s => [s.urls].flat().some(url => /^turns?:/.test(url))))
+      if (!Array.isArray(config.iceServers)) throw new Error('Missing ICE servers');
+      const iceServers = config.iceServers.filter(server => {
+        const urls = [server?.urls].flat();
+        return urls.length && urls.every(url =>
+          typeof url === 'string' && (/^stuns?:[^\s]+$/i.test(url) ||
+            (/^turns?:[^\s]+$/i.test(url) && server.username && server.credential)));
+      });
+      if (!iceServers.length) throw new Error('Missing ICE servers');
+      if (iceServers.some(s => [s.urls].flat().some(url => /^turns?:/i.test(url))))
         refreshAt = Date.now() + 30 * 60_000;
-      return config;
+      return { ...config, iceServers };
     })
     .catch(() => ({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] }));
   return cached;
