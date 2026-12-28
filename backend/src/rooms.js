@@ -647,7 +647,7 @@ export function attachRooms(
       updateScreen(room, room.people.get(socket.data.personId), data);
       broadcast(room);
     });
-    attachMediaRelay(io, socket, current, event);
+    attachMediaRelay(io, socket, current);
     event('screen:signal', (data) => {
       relayScreen(io, current(), socket.data.personId, data);
     });

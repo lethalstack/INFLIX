@@ -804,7 +804,7 @@ export async function attachRedisRooms(
     event('screen:set', async (data) => {
       await change(room => updateScreen(room, room.people[socket.data.personId], data));
     });
-    attachMediaRelay(io, socket, current, event);
+    attachMediaRelay(io, socket, current);
     event('screen:signal', async (data) => {
       relayScreen(io, await current(), socket.data.personId, data);
     });

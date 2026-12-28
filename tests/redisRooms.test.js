@@ -237,17 +237,6 @@ test('Redis shares room state and Socket.IO events across independent servers', 
     assert.equal((await emit(guest, 'playback:update', { mediaId, playing: false })).ok, false);
     assert.equal((await emit(guest, 'media:remove', { id: mediaId })).ok, false);
 
-    // A private preparation report crosses servers without changing the room clock.
-    const added = next(guest, 'room:state');
-    await emit(host, 'media:add', { ...media, url: 'local:clip.mp4#1024' });
-    const local = (await added).playlist.find(item => item.url.startsWith('local:'));
-    await emit(host, 'media:select', { id: local.id });
-    const revision = (await emit(guest, 'playback:sync')).playback.updatedAt;
-    const prepared = next(host, 'media:buffer');
-    await emit(guest, 'media:buffer', { id: local.id, revision, percent: 84 });
-    assert.deepEqual(await prepared, { id: local.id, revision, percent: 84, person: guestIdentity.id });
-    await emit(host, 'media:select', { id: mediaId });
-
     // A host whose connection drops stays the host when they reconnect.
     host.disconnect();
     const dropped = await next(guest, 'room:state');

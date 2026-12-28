@@ -910,17 +910,9 @@ for (const route of ['high latency relay', 'stalled direct channel'])
         .poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState))
         .toBeGreaterThanOrEqual(2);
       await page.getByRole('button', { name: 'Play for everyone', exact: true }).first().click();
-      // Check the initial reserve separately
-      // from uninterrupted playback after the room starts.
       await expect
-        .poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 30000 })
+        .poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime))
         .toBeGreaterThan(0.1);
-      const prepared = await video.evaluate((v: HTMLVideoElement) => ({
-        position: v.currentTime, buffered: v.buffered.length ? v.buffered.end(0) : 0,
-      }));
-      console.log(route, 'prepared', prepared);
-      expect(prepared.position).toBeLessThan(3);
-      expect(prepared.buffered).toBeGreaterThanOrEqual(9.9);
       const times = await video.evaluate(async (v: HTMLVideoElement) => {
         const samples = [v.currentTime];
         for (let i = 0; i < 24; i++) {
@@ -1015,21 +1007,13 @@ test.describe.parallel('movie endurance', () => {
             { timeout: 30000 },
           )
           .toBe(true);
-        const startRequested = Date.now();
         await source
           .getByRole('button', { name: 'Play for everyone', exact: true })
           .first()
           .click();
         await expect
-          .poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 30000 })
+          .poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime))
           .toBeGreaterThan(0.1);
-        const atStart = await video.evaluate((v: HTMLVideoElement) => ({
-          position: v.currentTime,
-          ahead: Array.from({ length: v.buffered.length }, (_, i) =>
-            v.buffered.start(i) <= v.currentTime ? v.buffered.end(i) - v.currentTime : 0),
-        }));
-        console.log(direction, 'startup (ms)', Date.now() - startRequested, atStart);
-        expect(atStart.position).toBeLessThan(3);
         viewer.on('console', (msg) => {
           if (/^(minute |waiting at)/.test(msg.text())) console.log(direction, msg.text());
         });
@@ -1211,42 +1195,7 @@ test('leaving the room shows the departing name', async ({page,browser}) => {
   } finally { await other.close(); }
 });
 
-test('shared file preparation waits for contiguous data, cancels and starts together', async ({ page, browser }) => {
-  const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-  try {
-    await enter(page, 'Host');
-    await enter(phone, 'Phone', page.url());
-    await page.getByRole('button', { name: 'Dive IN' }).click();
-    await page.getByRole('tab', { name: 'Play without uploading' }).click();
-    await page.getByLabel('Video or song').setInputFiles('tests/fixtures/flower.mp4');
-    await page.getByRole('button', { name: 'Add to our queue' }).click();
-    const video = phone.locator('.player-screen video');
-    await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThanOrEqual(3);
-    // A second isolated range at the end must not count toward startup.
-    await video.evaluate(v => Object.defineProperty(v, 'buffered', { configurable: true,
-      get: () => ({ length: 2, start: (i: number) => i ? 8 : 0, end: (i: number) => i ? 10 : 4 }) }));
-    const row = page.locator('.queue-item.current');
-    if (!await row.isVisible())
-      await page.locator('.room-dock').getByRole('button', { name: 'Queue', exact: true }).click();
-    await expect(row).toContainText('Preparing 40% · 1/2 ready');
-    await expect(row.locator('progress')).toHaveAttribute('value', '40');
-    const play = page.getByRole('button', { name: 'Play for everyone', exact: true }).first();
-    await play.click();
-    await page.locator('.prepare-controls').getByText('Cancel').click();
-    await expect(page.locator('.player-screen video')).toHaveJSProperty('paused', true);
-    await play.click();
-    await expect(page.locator('.prepare-controls')).toBeVisible();
-    await expect(video).toHaveJSProperty('paused', true);
-    await video.evaluate(v => Reflect.deleteProperty(v, 'buffered'));
-    await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(0.3);
-    const times = await Promise.all([page, phone].map(client => client.locator('.player-screen video')
-      .evaluate((v: HTMLVideoElement) => v.currentTime)));
-    expect(Math.abs(times[0] - times[1])).toBeLessThan(1);
-    await expect(page.locator('.prepare-controls')).toHaveCount(0);
-  } finally { await phone.close(); }
-});
-
-test('a restricted preload waits past 25 seconds and Play now skips the wait', async ({ page, browser }) => {
+test('a restricted preload on a phone never blocks host play or resume', async ({ page, browser }) => {
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   try {
     await enter(page, 'Host');
@@ -1256,7 +1205,7 @@ test('a restricted preload waits past 25 seconds and Play now skips the wait', a
       Object.defineProperty(HTMLMediaElement.prototype, 'buffered', {
         configurable: true,
         get(this: HTMLMediaElement) {
-          return this.src.includes('/p2p/') && this.paused && !document.body.dataset.ready ? { length: 0 } : native.call(this);
+          return this.src.includes('/p2p/') && this.paused ? { length: 0 } : native.call(this);
         },
       });
     });
@@ -1266,21 +1215,22 @@ test('a restricted preload waits past 25 seconds and Play now skips the wait', a
     await page.getByRole('button', { name: 'Add to our queue' }).click();
     const play = page.getByRole('button', { name: 'Play for everyone', exact: true }).first();
     const host = page.locator('.player-screen video');
-    await play.click();
-    await page.getByRole('button', { name: 'Play now', exact: true }).click();
-    await expect(host).toHaveJSProperty('paused', false);
-    await page.getByRole('button', { name: 'Pause for everyone', exact: true }).click();
-    await page.locator('.queue-item.current strong').click();
-    await expect(page.locator('.queue-item.current')).toContainText('1/2 ready');
-    await play.click();
-    await expect(page.locator('.prepare-controls')).toBeVisible();
-    await expect(host).toHaveJSProperty('paused', true);
-    await page.waitForTimeout(27000);
-    await expect(host).toHaveJSProperty('paused', true);
-    await expect(page.locator('.prepare-controls')).toBeVisible();
-    await phone.evaluate(() => { document.body.dataset.ready = 'yes'; });
-    await expect(host).toHaveJSProperty('paused', false);
-  } finally { await phone.close(); }
+    for (const resume of [false, true]) {
+      if (resume) {
+        await page.getByRole('button', { name: 'Pause for everyone', exact: true }).click();
+        await expect(host).toHaveJSProperty('paused', true);
+      }
+      const start = await host.evaluate((el: HTMLVideoElement) => el.currentTime);
+      await play.click();
+      await expect.poll(() => host.evaluate((el: HTMLVideoElement) => el.currentTime), {
+        timeout: 3000,
+      }).toBeGreaterThan(start + 0.1);
+      await expect(page.getByRole('button', { name: 'Play now', exact: true })).toHaveCount(0);
+      await expect(page.locator('.queue-item.current progress')).toHaveCount(0);
+    }
+  } finally {
+    await phone.close();
+  }
 });
 
 test('a solo host keeps watching when a phone joins after one minute', async ({ page, browser }) => {
