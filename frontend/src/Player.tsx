@@ -1,3 +1,4 @@
+import { reserve, usePreparation, type BufferStatus } from './usePreparation';
 import RotateDevice from './RotateDevice';
 import { MediaLoading } from './Loading';
 import { useRoomBack } from './useRoomBack';
@@ -102,7 +103,7 @@ export default function Player({
   // Current room sidebar/dock panel. Used only to coordinate mobile AI dismissal.
   roomPanel?: string | null;
   worldOpen: boolean;
-  onBuffer: (label: string) => void;
+  onBuffer: (label: BufferStatus | null) => void;
   onReveal: (id: string) => void;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -289,25 +290,13 @@ export default function Player({
   );
   const away = !!streamSrc && unreachable;
   const needsFile = !!local && !localSource && (!sharerId || streamSrc === null || away || !!error);
-  // Only the receiving browser knows its actual contiguous playback reserve.
-  useEffect(() => {
-    if (!sharerId || localSource || needsFile || covered || !media) return;
-    const report = () => {
-      const el = videoRef.current;
-      if (!el) return;
-      let ahead = 0;
-      for (let i = 0; i < el.buffered.length; i++) {
-        if (el.buffered.start(i) <= el.currentTime + 0.05 && el.currentTime < el.buffered.end(i))
-          ahead = Math.floor(el.buffered.end(i) - el.currentTime);
-      }
-      const preparing = loading || el.readyState < 2;
-      onBuffer(preparing ? (ahead ? `Buffering · ${ahead}s ready` : 'Buffering…') :
-        !playback.playing && ahead ? `${ahead}s buffered` : '');
-    };
-    report();
-    const timer = window.setInterval(report, 500);
-    return () => { window.clearInterval(timer); onBuffer(''); };
-  }, [onBuffer, sharerId, localSource, needsFile, covered, media?.id, loading, playback.playing]);
+  const preparation = usePreparation(videoRef, room, playback,
+    !!local && !covered && connected && !error, !!localSource, loading, onBuffer);
+  const [pendingStart, setPendingStart] = useState<string>();
+  const preparing = !!pendingStart && pendingStart === preparation.key;
+  const refillUntil = useRef(0);
+  const lastWait = useRef(0);
+
 
   const filePrompt = local && {
     title: away && sharer ? `Waiting for ${sharer.name}’s device…` : 'Video disconnected',
@@ -428,9 +417,11 @@ export default function Player({
     const targetKey = `${target.position}:${target.updatedAt}`;
     const newStreamTarget = streaming && appliedStreamTarget.current !== targetKey;
     if (streaming && !appliedStreamTarget.current) joiningMidstream.current = targetTime > 5;
-    if (video && !video.seeking && video.readyState >= 3 && Math.abs(drift) < 1)
+    if (video && !video.paused && !video.seeking && video.readyState >= 3 && Math.abs(drift) < 0.4)
       joiningMidstream.current = false;
-    const streamTolerance = newStreamTarget ? 1 : (joiningMidstream.current ? 2 : 5) * target.rate;
+    // After the initial range arrives, correct startup delay once the room
+    // position is safely buffered. Keep the normal tolerance for ongoing playback.
+    const streamTolerance = newStreamTarget ? 1 : (joiningMidstream.current ? 0.4 : 5) * target.rate;
     // A host seek must still work while buffering. Ordinary clock corrections must wait
     // until the destination is buffered, or they repeatedly discard the bytes arriving.
     const bufferedTarget =
@@ -471,6 +462,7 @@ export default function Player({
     ) {
       lastSeek.current = Date.now();
       if (catchUp) catchUpPending.current = true;
+      if (streaming && !newStreamTarget && bufferedTarget) joiningMidstream.current = false;
       engine.seek(targetTime);
       drift = 0;
     }
@@ -478,6 +470,18 @@ export default function Player({
     if (!target.playing && startupDeadline.current > 0) {
       startupDeadline.current = 0;
       setLoading(false);
+    }
+    // A second underrun in quick succession needs more than a single frame.
+    // Release early near the end, on a new command, or if paused preload stops.
+    if (refillUntil.current) {
+      if (streaming && video && !newStreamTarget && target.playing && video.paused &&
+          performance.now() < refillUntil.current &&
+          reserve(video) < Math.min(4 * target.rate, duration - video.currentTime - 0.1)) {
+        setLoading(true);
+        return;
+      }
+      refillUntil.current = 0;
+      if (video && video.readyState >= 3) setLoading(false);
     }
     // Direct file transfers can take a few seconds to reach playback speed.
     // Prime only the first start. The regular sync tick retries even on
@@ -783,6 +787,7 @@ export default function Player({
     lastSeek.current = 0;
     aligned.current = false;
     appliedStreamTarget.current = '';
+    refillUntil.current = lastWait.current = 0;
     catchUpPending.current = false;
     playAttempt.current = null;
     engineRef.current = null;
@@ -948,6 +953,8 @@ export default function Player({
   // Lock-screen and notification controls. They also help the browser keep the movie or song
   // playing while the page is in the background. Skipped for a plain iframe: it
   // can't obey them, so they would only send commands to the room that nothing follows.
+  const toggleRef = useRef(toggle);
+  toggleRef.current = toggle;
   const updateRef = useRef(update);
   updateRef.current = update;
   const hereRef = useRef(here);
@@ -967,7 +974,7 @@ export default function Player({
     // paused in the background carry on: so start this device's player in it, too.
     const play = () => {
       if (state.current.playing) void engineRef.current?.play().catch(() => {});
-      else control(true)?.();
+      else if (canControl) void toggleRef.current();
     };
     const actions: [MediaSessionAction, MediaSessionActionHandler | null][] = [
       ['play', play],
@@ -1104,6 +1111,7 @@ export default function Player({
   }
   function seek(value: number) {
     if (!canControl) return;
+    setPendingStart(undefined);
     aligned.current = true;
     state.current = { ...state.current, position: value, updatedAt: Date.now() + offset.current };
     lastSeek.current = Date.now();
@@ -1146,7 +1154,19 @@ export default function Player({
     else if (range) target = Math.max(range[0], Math.min(target, range[1]));
     seek(target);
   }
-  async function toggle() {
+  // Only the initial Play request waits. Joining a running movie never pauses it.
+  useEffect(() => {
+    if (!pendingStart) return;
+    if (!preparing || !canControl || blocked || needsFile) {
+      setPendingStart(undefined);
+      return;
+    }
+    if (!preparation.ready || state.current.playing ||
+        state.current.updatedAt !== playback.updatedAt || pendingPlayback.current.size) return;
+    void toggleRef.current(true);
+  }, [pendingStart, preparing, canControl, blocked, needsFile, preparation.ready, playback.updatedAt, syncing]);
+
+  async function toggle(force = false) {
     if (!media) return;
     if (blocked) {
       setBlocked(false);
@@ -1160,6 +1180,11 @@ export default function Player({
     const previous = state.current;
     const now = Date.now() + offset.current;
     const playing = !previous.playing;
+    if (playing && !force && preparation.key && !preparation.ready && !needsFile) {
+      setPendingStart(preparation.key);
+      return;
+    }
+    setPendingStart(undefined);
     const position = here();
 
     const expected =
@@ -1197,7 +1222,7 @@ export default function Player({
       }
     } else await update({ playing: false, position: here() });
   }
-  // Hide controls after 10 seconds without pointer activity.
+  // Hide controls after 5 seconds without pointer activity.
   const wakeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const wake = useCallback(() => {
@@ -1550,10 +1575,18 @@ export default function Player({
             setLoading(false);
             apply();
           }}
-          onWaiting={() => {
-            // Native buffering resumes as soon as frames arrive. Pausing here can
-            // throttle range reads and leave a playable stream waiting on a timer.
-            if (state.current.playing) setLoading(true);
+          onWaiting={({ currentTarget: video }) => {
+            if (!state.current.playing) return;
+            setLoading(true);
+            if (!media || !streamingRef.current || video.seeking || video.paused || !video.currentTime ||
+                document.hidden || reserve(video) > 0.5) return;
+            const now = performance.now();
+            if (lastWait.current && now - lastWait.current < 15000) {
+              recoverSlowStream(media.id);
+              refillUntil.current = now + 4500;
+              video.pause();
+            }
+            lastWait.current = now;
           }}
           onPlaying={() => { startupDeadline.current = -1; setLoading(false); setBlocked(false); }}
           onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
@@ -1606,10 +1639,17 @@ export default function Player({
             <span>Good taste is better shared.</span>
           </div>
         )}
-        {!!media && !blocked && (!playback.playing || (showPause && !controlsHidden && !aiOpen && canControl)) && !error && !loading && !needsFile && !plainEmbed && !covered && (
+        {preparing && (
+          <div className="prepare-controls">
+            <span role="status">{preparation.label}</span>
+            <button onClick={() => void toggle(true)}>Play now</button>
+            <button onClick={() => setPendingStart(undefined)}>Cancel</button>
+          </div>
+        )}
+        {!!media && !preparing && !blocked && (!playback.playing || (showPause && !controlsHidden && !aiOpen && canControl)) && !error && !loading && !needsFile && !plainEmbed && !covered && (
           <button
             className={embedded ? 'center-play center-play-embed' : 'center-play'}
-            onClick={toggle}
+            onClick={() => void toggle()}
             disabled={!canControl && !blocked}
             aria-label={
               blocked
@@ -1681,7 +1721,7 @@ export default function Player({
           </div>
         )}
         {blocked && !error && !needsFile && media && (
-          <button className="autoplay-prompt" onClick={toggle}>
+          <button className="autoplay-prompt" onClick={() => void toggle()}>
             <Play size={16} />
             Tap to join playback on this device
           </button>
@@ -1711,11 +1751,11 @@ export default function Player({
             <div className="control-row">
               <button
                 className="icon-button"
-                aria-label={playback.playing ? 'Pause for everyone' : 'Play for everyone'}
-                onClick={toggle}
+                aria-label={preparing ? 'Cancel preparation' : playback.playing ? 'Pause for everyone' : 'Play for everyone'}
+                onClick={() => preparing ? setPendingStart(undefined) : void toggle()}
                 disabled={!media || (!canControl && !blocked)}
               >
-                {playback.playing ? (
+                {playback.playing || preparing ? (
                   <Pause size={19} fill="currentColor" />
                 ) : (
                   <Play size={19} fill="currentColor" />

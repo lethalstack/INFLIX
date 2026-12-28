@@ -3897,3 +3897,38 @@ html body .account-dialog input:-webkit-autofill:focus {
   text-overflow: ellipsis;
   color: white;
 }
+
+.queue-info progress {
+  width: 100%;
+  height: 3px;
+  appearance: none;
+  border: 0;
+  border-radius: 3px;
+  overflow: hidden;
+  background: #ffffff20;
+  accent-color: #ff3654;
+}
+.queue-info progress::-webkit-progress-bar { background: transparent; }
+.queue-info progress::-webkit-progress-value { background: #ff3654; transition: width .25s; }
+.queue-info progress::-moz-progress-bar { background: #ff3654; }
+.prepare-controls {
+  position: absolute;
+  z-index: 12;
+  top: 42%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: max-content;
+  max-width: 92%;
+  padding: 6px 12px;
+  border-radius: 22px;
+  color: white;
+  font-size: var(--fs-meta);
+  background: #101117ee;
+}
+.prepare-controls button { padding: 8px; font-weight: 600; color: #ddd; }
+.prepare-controls button:first-of-type { color: #ff6277; }

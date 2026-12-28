@@ -1,3 +1,4 @@
+import type { BufferStatus } from './usePreparation';
 import { QueueThumbnail, useQueueThumbnails } from './QueueThumbnail';
 import { ButtonLoading } from './Loading';
 import { Skeleton } from './Skeleton';
@@ -286,7 +287,7 @@ export default function WatchRoom({
   const drawerRef = useRef<HTMLElement>(null);
   // Per viewer only. Never send a poster to the room or load one before consent.
   useQueueThumbnails(room.playlist, identity.id);
-  const [bufferLabel, setBufferLabel] = useState('');
+  const [bufferLabel, setBufferLabel] = useState<BufferStatus | null>(null);
   const [posters, setPosters] = useState<Record<string, string>>({});
   function loadPoster(id: string) {
     if (posters[id]) return;
@@ -1587,7 +1588,7 @@ useEffect(() => {
                     const unsynced = !!itemEmbed && !isSyncedEmbed(itemEmbed);
                     const label =
                       media.id === room.currentId
-                        ? bufferLabel || 'Now playing'
+                        ? bufferLabel?.label || 'Now playing'
                         : media.kind === 'audio'
                           ? 'Music'
                           : 'Video';
@@ -1627,6 +1628,10 @@ useEffect(() => {
                           </span>
                           <span className="queue-info">
                             <strong>{media.title}</strong>
+                            {media.id === room.currentId && bufferLabel?.percent !== undefined &&
+                              bufferLabel.percent < 100 && (
+                                <progress aria-label="Playback preparation" max={100} value={bufferLabel.percent} />
+                              )}
                             <small>{unsynced ? `${label} · Not synced` : label}</small>
                           </span>
                         </button>

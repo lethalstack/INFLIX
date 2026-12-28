@@ -91,7 +91,7 @@ const faqs = [
   ],
   [
     'Can I use it on my phone?',
-    'Absolutely. The room adapts to your phone, with separate tabs for chat, people, and the queue. Voice and camera access need a secure connection and your browser’s permission. Rooms support up to eight people.',
+    'Absolutely. The room adapts to your phone, with separate tabs for chat, people, and the queue. Voice and camera access need a secure connection and your browser’s permission. Rooms support up to ten people.',
   ],
 ];
 

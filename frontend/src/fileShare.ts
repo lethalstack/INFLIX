@@ -227,9 +227,10 @@ async function fromSource({ link: id, description, candidate }: Signal) {
 const streams = new Map<string, Stream>(); // by media id
 // A live channel can still deliver too slowly to sustain playback. Closing
 // pending reads hands their remaining bytes to the relay without reloading.
-export function recoverSlowStream(id: string) {
+export function recoverSlowStream(id: string, quietMs = 0) {
   const stream = streams.get(id);
   if (!stream?.link?.reads.size || stream.stopped) return;
+  if (quietMs && Date.now() - stream.lastByte < quietMs) return;
   // Once direct transfer has starved playback, stay on the working relay
   // for this movie. A stalled relay below re-enables direct negotiation.
   stream.directRetryAt = Infinity;

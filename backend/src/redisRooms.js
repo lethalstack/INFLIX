@@ -11,6 +11,7 @@ import { z } from 'zod/v3';
 import {
   EMPTY_MS,
   MAX_MESSAGES,
+  MAX_PARTICIPANTS,
   STATE_MESSAGES,
   avatarSchema,
   callSchema,
@@ -473,8 +474,8 @@ export async function attachRedisRooms(
           const empty = !Object.keys(room.people).length;
           if (room.locked && !existing && !empty)
             throw new Error('This room is locked. Ask the host to unlock it.');
-          if (Object.keys(room.people).length >= 8 && !existing)
-            throw new Error('This room is full (8 people).');
+          if (Object.keys(room.people).length >= MAX_PARTICIPANTS && !existing)
+            throw new Error(`This room is full (${MAX_PARTICIPANTS} people).`);
           if (empty) room.hostId = input.identity.id;
           const oldId = existing?.socketId;
           const previousPerson = existing ? { ...existing } : null;
@@ -803,7 +804,7 @@ export async function attachRedisRooms(
     event('screen:set', async (data) => {
       await change(room => updateScreen(room, room.people[socket.data.personId], data));
     });
-    attachMediaRelay(io, socket, current);
+    attachMediaRelay(io, socket, current, event);
     event('screen:signal', async (data) => {
       relayScreen(io, await current(), socket.data.personId, data);
     });

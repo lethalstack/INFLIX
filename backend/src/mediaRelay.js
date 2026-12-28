@@ -10,7 +10,18 @@ const pull = z.object({
 
 // Pull only from the current presenter/file owner. Do not persist payloads in
 // the playlist, room history or database. Limit independently of room controls.
-export function attachMediaRelay(io, socket, current) {
+export function attachMediaRelay(io, socket, current, event) {
+  // Ephemeral preparation reports. Only the server identifies the viewer.
+  event('media:buffer', async data => {
+    const report = z.object({
+      id: z.string().uuid(), revision: z.number().finite(), percent: z.number().int().min(0).max(100),
+    }).parse(data);
+    const room = await current();
+    if (room.currentId !== report.id || room.playback.playing || room.playback.position !== 0 ||
+        room.playback.updatedAt !== report.revision ||
+        !room.playlist.some(item => item.id === report.id && item.url.startsWith('local:'))) return;
+    io.to(room.code).emit('media:buffer', { ...report, person: socket.data.personId });
+  });
   let active = 0, availableAt = 0;
   socket.on('media:pull', async (data, reply) => {
     if (typeof reply !== 'function') return;

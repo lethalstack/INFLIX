@@ -183,6 +183,7 @@ export const deniedMessage = (need) =>
 // Chat is kept for the life of the room (up to this many messages); live updates carry only the
 // latest ones, and joining sends the whole history.
 export const MAX_MESSAGES = 5000;
+export const MAX_PARTICIPANTS = 10;
 export const STATE_MESSAGES = 100;
 // A room is never closed while anyone is in it. Once everyone has gone it closes, unless
 // something is still playing: then it is kept this long, so people whose connections dropped
@@ -316,7 +317,7 @@ export function attachRooms(
       const empty = !room.people.size;
       if (room.locked && !existing && !empty)
         throw new Error('This room is locked. Ask the host to unlock it.');
-      if (room.people.size >= 8 && !existing) throw new Error('This room is full (8 people).');
+      if (room.people.size >= MAX_PARTICIPANTS && !existing) throw new Error(`This room is full (${MAX_PARTICIPANTS} people).`);
       const commitJoin = async () => {
         await aiSessions?.registerParticipant({
           roomCode: room.code,
@@ -646,7 +647,7 @@ export function attachRooms(
       updateScreen(room, room.people.get(socket.data.personId), data);
       broadcast(room);
     });
-    attachMediaRelay(io, socket, current);
+    attachMediaRelay(io, socket, current, event);
     event('screen:signal', (data) => {
       relayScreen(io, current(), socket.data.personId, data);
     });

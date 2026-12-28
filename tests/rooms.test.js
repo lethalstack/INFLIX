@@ -532,11 +532,11 @@ test('closing a room deletes all private and shared AI sessions', async () => {
   }), null);
 });
 
-test('room size is bounded to eight participants', async () => {
+test('room size is bounded to ten participants', async () => {
   const { room } = await setup();
-  for (let i = 0; i < 7; i++) await guest(room, `Friend ${i}`);
-  const ninth = await client();
-  const result = await emit(ninth, 'room:join', { code: room.code, identity: user('Late friend') });
+  for (let i = 0; i < 9; i++) await guest(room, `Friend ${i}`);
+  const eleventh = await client();
+  const result = await emit(eleventh, 'room:join', { code: room.code, identity: user('Late friend') });
   assert.equal(result.ok, false);
   assert.match(result.error, /full/);
 });
@@ -704,4 +704,21 @@ test('a file owner can finish their playing clip once while the host is still bu
   assert.equal(state.currentId, next.id);
   assert.equal(state.playback.playing, true);
   assert.equal(state.playback.position, 0);
+});
+
+test('preparation reports belong to the connected viewer and the current paused file', async () => {
+  const { host, room, identity } = await setup();
+  const viewer = await guest(room);
+  await emit(host, 'media:add', { ...movie, url: 'local:clip.mp4#1024' });
+  const state = service.rooms.get(room.code);
+  const report = { id: state.currentId, revision: state.playback.updatedAt, percent: 42 };
+  const received = [];
+  host.on('media:buffer', value => received.push(value));
+  await emit(viewer.socket, 'media:buffer', { ...report, revision: report.revision - 1 });
+  assert.equal((await emit(viewer.socket, 'media:buffer', { ...report, percent: 101 })).ok, false);
+  const valid = nextEvent(host, 'media:buffer');
+  await emit(viewer.socket, 'media:buffer', { ...report, person: identity.id });
+  assert.deepEqual(await valid, { ...report, person: viewer.identity.id });
+  assert.equal(received.length, 1);
+  assert.equal(state.playback.playing, false);
 });
