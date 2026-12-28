@@ -1,9 +1,26 @@
 import { useEffect } from 'react';
 import { ArrowLeft, ArrowUp, Cookie, FileText, ShieldCheck } from 'lucide-react';
+import LicenseList from './LicenseList';
+import CopyrightReport from './CopyrightReport';
 import FeedbackWidget from './FeedbackWidget';
 import './LegalPage.css';
 
 const pages = {
+  licenses: {
+    title: 'Open-source licenses',
+    icon: FileText,
+    intro: 'INFLIX is built with open-source software. Select a library to read its license and credits.',
+    sections: [],
+  },
+  copyright: {
+    title: 'Copyright report',
+    icon: FileText,
+    intro: 'If you own the rights to a work or represent the owner, you can report unauthorized use on INFLIX here.',
+    sections: [
+      ['What to include', 'Identify the original work and where you saw it on INFLIX. For a live room, include the room code, date, time and time zone. Please leave out passwords and private documents.'],
+      ['How we use your report', 'Your report and email go to the INFLIX team for review. We may contact you for more information. Submitting a report does not automatically remove content.'],
+    ],
+  },
   terms: {
     title: 'Terms of Service',
     icon: FileText,
@@ -163,18 +180,18 @@ export function LegalPage({ page }: { page: Page }) {
       </header>
       <main>
         <nav aria-label="Legal pages">
-          {(Object.keys(pages) as Page[]).map((key) => (
+          {(Object.keys(pages) as Page[]).filter(key => (key !== 'copyright' && key !== 'licenses') || page === key).map((key) => (
             <a key={key} href={'/' + key} aria-current={key === page ? 'page' : undefined}>
               {pages[key].title}
             </a>
           ))}
         </nav>
         <div className="legal-date">
-          <Icon size={17} /> Updated 26 December 2026
+          <Icon size={17} /> {page === 'licenses' ? 'Acknowledgments' : page === 'copyright' ? 'INFLIX Support' : 'Updated 26 December 2026'}
         </div>
         <h1>{title}</h1>
         <p className="legal-intro">{intro}</p>
-        <div className="legal-body">
+        {page === 'licenses' ? <LicenseList /> : <div className="legal-body">
           <aside>
             <strong>On this page</strong>
             {sections.map(([heading], i) => (
@@ -190,6 +207,11 @@ export function LegalPage({ page }: { page: Page }) {
                 <p>{text}</p>
               </section>
             ))}
+            {page === 'copyright' && <CopyrightReport />}
+            {page === 'terms' && <section>
+              <a href="/copyright">Report copyright infringement</a>
+              <a href="/licenses">Third-party license notices</a>
+            </section>}
             <footer>
               <FeedbackWidget inline />
               <a href="#top">
@@ -197,7 +219,7 @@ export function LegalPage({ page }: { page: Page }) {
               </a>
             </footer>
           </article>
-        </div>
+        </div>}
       </main>
     </div>
   );

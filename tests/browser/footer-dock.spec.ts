@@ -70,3 +70,48 @@ for (const width of [390, 1440])
       await expect(page.locator('.drawer-card .lucide-upload')).toHaveCount(2);
     });
   });
+
+for (const width of [320, 1440]) {
+  test('copyright and license links at ' + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('/');
+    const notices = page.locator('a[href="/licenses"]').last();
+    await expect(notices).toBeVisible();
+    await notices.click();
+    await page.reload();
+    await expect(page.locator('h1')).toHaveText('Open-source licenses');
+    await page.getByRole('searchbox').fill('lucide');
+    await page.locator('summary').click();
+    await expect(page.locator('details p')).toContainText('Lucide Contributors');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await expect(page.locator('a[download]')).toHaveAttribute('href', '/THIRD_PARTY_NOTICES.txt');
+    await page.goto('/');
+    const text = await (await page.request.get('/THIRD_PARTY_NOTICES.txt')).text();
+    expect(text).toContain('Lucide Contributors');
+    expect(text).toContain('Apache License');
+    await page.locator('a[href="/copyright"]').last().click();
+    await page.reload();
+    await expect(page.locator('h1')).toHaveText('Copyright report');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    const submit = page.getByRole('button', { name: 'Submit report' });
+    await submit.click();
+    await expect(page.locator('input[name="name"]')).toBeFocused();
+    await page.getByLabel('Full name').fill('Test Owner');
+    await page.getByLabel('Contact email').fill('test@example.com');
+    await page.getByLabel('Original work').fill('My original photo');
+    await page.getByLabel('INFLIX link').fill('Example room at noon');
+    await page.getByRole('checkbox').check();
+    let attempts = 0;
+    await page.route('**/api/feedback', async route => {
+      const body = route.request().postDataJSON();
+      expect(body.email).toBe('test@example.com');
+      expect(body.message).toContain('[Copyright report]');
+      if (!attempts++) return route.fulfill({ status: 429, json: { error: 'Try later' } });
+      return route.fulfill({ status: 201, json: { success: true } });
+    });
+    await submit.click();
+    await expect(page.getByRole('alert')).toHaveText('Try later');
+    await submit.click();
+    await expect(page.getByText('Report received')).toBeVisible();
+  });
+}

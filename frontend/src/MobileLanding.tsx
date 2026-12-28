@@ -1171,6 +1171,8 @@ export default function MobileLanding({
                   <a href="/terms">Terms of Service</a>
                   <a href="/privacy">Privacy Policy</a>
                   <a href="/cookies">Cookie Policy</a>
+                  <a href="/copyright">Report copyright</a>
+                  <a href="/licenses">Open-source licenses</a>
                 </div>
               </div>
             </div>

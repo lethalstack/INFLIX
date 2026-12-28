@@ -146,3 +146,89 @@
     font-size: 20px;
   }
 }
+
+.copyright-report {
+  display: grid;
+  gap: 18px;
+  margin-bottom: 32px;
+  font-size: 14px;
+}
+.copyright-report :is(input:not([type="checkbox"]), textarea) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin-top: 6px;
+  background: #14151a;
+  border: 1px solid #ffffff26;
+  border-radius: 14px;
+  padding: 12px;
+  font: inherit;
+  font-size: 16px;
+  color: white;
+  resize: vertical;
+}
+.copyright-report input[type="checkbox"] { accent-color: var(--crimson); }
+.copyright-report button {
+  justify-self: start;
+  background: var(--crimson);
+  color: white;
+  border-radius: 99px;
+  padding: 10px 20px;
+  font-weight: 600;
+}
+.copyright-report button:disabled { opacity: .65; }
+.legal-page .copyright-report [role="alert"] { color: #ff8e9e; }
+
+.license-list { margin-top: 36px; }
+.license-tools, .license-tools label, .license-list summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.license-tools { flex-wrap: wrap; justify-content: space-between; }
+.license-tools label {
+  width: min(100%, 390px);
+  background: #14151a;
+  border: 1px solid #ffffff24;
+  border-radius: 99px;
+  padding: 10px 16px;
+  color: #babbc4;
+}
+.license-tools label:focus-within { border-color: var(--crimson); }
+.license-tools input {
+  flex: 1;
+  min-width: 0;
+  font: 400 16px var(--font-body);
+  color: white;
+  background: transparent;
+  outline: none;
+  border: 0;
+}
+.license-tools a svg { color: var(--crimson); }
+.license-list > p { margin: 20px 0 8px; font-size: 14px; }
+.license-list details { border-top: 1px solid #ffffff18; }
+.license-list summary {
+  padding: 16px 0;
+  cursor: pointer;
+  list-style: none;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.license-list summary::-webkit-details-marker { display: none; }
+.license-list summary span { margin-right: auto; overflow-wrap: anywhere; }
+.license-list small { display: block; color: #a5a5b0; font-weight: 400; }
+.license-list em {
+  background: #1b1c22;
+  padding: 4px 10px;
+  border-radius: 99px;
+  font: 500 12px var(--font-body);
+  white-space: nowrap;
+}
+.license-list summary svg { flex: none; }
+.license-list details[open] svg { transform: rotate(180deg); color: var(--crimson); }
+.license-list details p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 0 0 24px;
+  font-size: 15px;
+}

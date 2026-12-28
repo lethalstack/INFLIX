@@ -108,7 +108,7 @@ if (email !== null && email !== undefined) {
     // Send notification without failing the feedback submission.
     try {
       await sendFeedbackEmail({
-        category,
+        category: category === 'other' && message.startsWith('[Copyright report]\n') ? 'Copyright report' : category,
         message: message.trim(),
         email: email?.trim() || null,
         createdAt: now,
