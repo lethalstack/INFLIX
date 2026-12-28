@@ -1,3 +1,4 @@
+import { hashAuthToken } from './auth/services/security.js';
 import webPush from 'web-push';
 import { createHash } from 'node:crypto';
 import { z } from 'zod/v3';
@@ -143,6 +144,28 @@ export async function queueWorld(runQuery, author, event, target, now) {
   );
 }
 
+// Only the creator receives this short-lived receipt. No room code travels to World.
+export function partyReceipt(account, at = Date.now()) {
+  if (typeof account !== 'string' || !account || account.length > 128 ||
+      Buffer.byteLength(process.env.AUTH_TOKEN_PEPPER || '') < 32) return;
+  return { at, signature: hashAuthToken(JSON.stringify(['party', account, at])) };
+}
+
+export async function queueParty(query, user, receipt, now) {
+  if (!pushKey() || !Number.isSafeInteger(receipt?.at) ||
+      Math.abs(now - receipt.at) > 60000) return;
+  const expected = partyReceipt(user, receipt.at);
+  if (!expected || receipt.signature !== expected.signature) return;
+  const profile = await query('SELECT visible FROM world_profiles WHERE user=?', user);
+  if (!profile.rows[0]?.visible) return;
+  const claim = await query(
+    `INSERT INTO world_party_alerts(user,sent) VALUES(?,?)
+     ON CONFLICT(user) DO UPDATE SET sent=excluded.sent WHERE sent<=?`,
+    user, now, now - 10 * 60000,
+  );
+  if (claim.rowsAffected) await queueFriends(query, user, now, 'party');
+}
+
 // One transition across tabs and devices. A brief network drop should not page friends again.
 export async function queueOnline(query, user, now) {
   if (!pushKey()) return;
@@ -154,12 +177,16 @@ export async function queueOnline(query, user, now) {
     now - hour,
   );
   if (!claim.rowsAffected) return;
+  await queueFriends(query, user, now, 'online');
+}
+
+async function queueFriends(query, user, now, kind) {
   await query(
     `INSERT OR IGNORE INTO push_jobs(device,event,payload,due,expires)
     SELECT d.device,?,?,?,? FROM push_devices d ${sessions}
     JOIN world_connections c ON c.active=1 AND ((c.a=? AND c.b=u.id) OR (c.b=? AND c.a=u.id))`,
-    'online:' + user + ':' + now,
-    JSON.stringify({ kind: 'online', user }),
+    kind + ':' + user + ':' + now,
+    JSON.stringify({ kind, user, variant: Math.floor(Math.random() * 3) }),
     now,
     now + 90000,
     user,
@@ -205,7 +232,7 @@ async function deliver(job, send) {
     job.device,
   );
   if (!device) return;
-  if (event.kind === 'online') {
+  if (event.kind === 'online' || event.kind === 'party') {
     const {
       rows: [friend],
     } = await run(
@@ -216,11 +243,21 @@ async function deliver(job, send) {
       device.account,
       device.account,
       event.user,
-      Date.now() - 90000,
+      event.kind === 'party' ? -1 : Date.now() - 90000,
     );
     if (!friend) return;
-    event.title = (JSON.parse(friend.details).name || 'A connection') + ' is online 👋';
-    event.body = 'Got a minute? Tap to catch up in INFLIX World.';
+    const name = JSON.parse(friend.details).name || 'A friend';
+    const options = event.kind === 'party' ? [
+      [name + ' created a room 🍿', 'Say hi and ask to join movie night!'],
+      ['🎬 ' + name + ' started a watch party', 'Pop into Connections and ask for an invite.'],
+      ['✨ New room from ' + name, 'Time for a movie? Send a wave and join the fun.'],
+    ] : [
+      [name + ' is online 👋', 'Got a minute? Come say hi!'],
+      [name + ' is online 🌟', 'Catch up in Connections. What’s on your watchlist?'],
+      [name + ' is online 🎉', 'Good time for a movie together? Send a message!'],
+    ];
+    [event.title, event.body] = options[event.variant ?? 0];
+    delete event.variant;
     delete event.user;
   } else if (event.kind === 'direct') {
     const check = await run(
@@ -255,6 +292,12 @@ async function deliver(job, send) {
     const remaining = post.expires_at - Date.now();
     if (remaining <= 0) return;
     Object.assign(event, invitation(post.title, post.preferred, event.reminder ? remaining : null));
+    const variant = parseInt(hash(event.id).slice(0, 2), 16) % 3;
+    if (event.reminder) {
+      event.title = ['⏳ Last call for', '⏰ Still up for', '🌙 One more chance to catch'][variant] + ' “' + post.title + '”';
+    } else {
+      event.title = ['🍿 Shotgun on the couch?', '🎞️ New movie night invite!', '🎟️ Who’s watching together?'][variant];
+    }
   }
   const subscription = JSON.parse(device.subscription);
   try {

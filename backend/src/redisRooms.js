@@ -1,5 +1,6 @@
+import { memberMessage } from './roomMessages.js';
 import { attachMediaRelay } from './mediaRelay.js';
-import { queueRoom } from './push.js';
+import { partyReceipt, queueRoom } from './push.js';
 import recovery from '../../shared/roomRecovery.json' with { type: 'json' };
 import { prepareTheme, themeInfo, themeImage } from './roomTheme.js';
 import { roomReaction } from './reaction.js';
@@ -127,7 +128,7 @@ export async function attachRedisRooms(
     if (!person) return;
     delete room.people[id];
     room.queueAccess = (room.queueAccess ?? []).filter((p) => p !== id);
-    system(room, `${person.name} left the room.`);
+    system(room, memberMessage(room, 'leave', person.name));
     const left = Object.keys(room.people).length;
     if (room.hostId === id && left) {
       room.hostId =
@@ -423,7 +424,7 @@ export async function attachRedisRooms(
           playback: { position: 0, playing: false, rate: 1, updatedAt: Date.now() },
           messages: [],
         };
-        system(candidate, `${input.identity.name} joined. Make yourself at home!`);
+        system(candidate, memberMessage(candidate, 'join', input.identity.name));
         if (
           (await redis.set(key(code), JSON.stringify(candidate), 'EX', 6 * 3600, 'NX')) === 'OK'
         ) {
@@ -447,7 +448,7 @@ export async function attachRedisRooms(
       socket.data = { code: room.code, personId: input.identity.id };
       await socket.join(room.code);
       broadcast(room);
-      return { room: snapshot(room, true) };
+      return { room: snapshot(room, true), receipt: partyReceipt(data.account) };
     });
     event('room:join', async (data) => {
       const input = z
@@ -485,7 +486,7 @@ export async function attachRedisRooms(
             online: true,
             ...input.call,
           };
-          if (!existing) system(room, `${input.identity.name} joined. Make yourself at home!`);
+          if (!existing) system(room, memberMessage(room, 'join', input.identity.name));
           return { oldSocketId: oldId, existingParticipant: Boolean(existing), previousPerson };
         });
 
@@ -527,7 +528,7 @@ export async function attachRedisRooms(
       socket.data = { code: input.code, personId: input.identity.id };
       await socket.join(input.code);
       broadcast(room);
-      return { room: snapshot(room, true) };
+      return { room: snapshot(room, true), fresh: !joinState.existingParticipant };
     });
     event('room:leave', async () => {
       // Leave the broadcast first, so the room's update about this doesn't reach the leaver.

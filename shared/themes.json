@@ -58,5 +58,16 @@
     "Glacial Orbit": "glacier",
     "Abstract Artwork": "abstract",
     "Dusk Signal": "dunes"
+  },
+  "Live": {
+    "Milky Way": "stardust",
+    "Moonless Sky": "nightfall",
+    "Spiral Galaxy": "spiral",
+    "Midnight Rain": "midnightrain",
+    "Northern Lights": "polarveil",
+    "Silver Smoke": "mistveil",
+    "Blue Skies": "skydrift",
+    "Winter Snow": "frostfall",
+    "Himalayan Dawn": "himalaya"
   }
 }

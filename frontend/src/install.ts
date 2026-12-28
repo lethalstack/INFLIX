@@ -5,8 +5,8 @@ export interface BeforeInstallPromptEvent extends Event {
 
 export type ManualInstall =
   | 'ios'
+  | 'android'
   | 'mac-safari'
-  | 'android-chrome'
   | 'desktop-chrome'
   | null;
 
@@ -39,16 +39,15 @@ const detectManualInstall = (): ManualInstall => {
 
   const ios =
     /iphone|ipad|ipod/i.test(ua) ||
+    (/macintosh/i.test(ua) && /mobile\//i.test(ua)) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
-  if (ios && /safari/i.test(ua) && !/crios|fxios|edgios/i.test(ua)) {
+  if (ios) {
     return 'ios';
   }
 
   const android = /android/i.test(ua);
-  const chrome = /chrome|chromium/i.test(ua) && !/edg|opr|samsungbrowser/i.test(ua);
-
-  if (android && chrome) return 'android-chrome';
+  if (android) return 'android';
 
   const safari = /safari/i.test(ua) && !/chrome|crios|edg|android/i.test(ua);
 

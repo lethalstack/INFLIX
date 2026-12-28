@@ -142,6 +142,7 @@ type AccountUser = {
 };
 
 export default function WatchRoom({
+  entryNotice,
   worldUnread,
   room,
   identity,
@@ -155,6 +156,7 @@ export default function WatchRoom({
   onLeave,
   notify,
 }: {
+  entryNotice: string;
   worldUnread: import('./world/UnreadBadge').WorldCounts;
   room: Room;
   identity: Identity;
@@ -462,10 +464,16 @@ export default function WatchRoom({
     decide: allow => decide(allow ? 'allow' : 'decline', applicant.id),
   }, ...notices] : notices;
   const noticeTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
-  const dismiss = useCallback((id: string) => {
+  const dismiss = useCallback((id: string, swiped = false) => {
     clearTimeout(noticeTimers.current.get(id));
-    noticeTimers.current.delete(id);
-    setNotices((shown) => shown.filter((n) => n.id !== id));
+    const remove = () => {
+      noticeTimers.current.delete(id);
+      setNotices(shown => shown.filter(n => n.id !== id));
+    };
+    if (!swiped && id.startsWith('chat-') && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setNotices(shown => shown.map(n => n.id === id ? { ...n, exiting: true } : n));
+      noticeTimers.current.set(id, setTimeout(remove, 200));
+    } else remove();
   }, []);
   const [compactNotices, setCompactNotices] = useState(() => matchMedia('(max-width: 1023.98px)').matches);
   useEffect(() => {
@@ -474,10 +482,13 @@ export default function WatchRoom({
     layout.addEventListener('change', update);
     return () => layout.removeEventListener('change', update);
   }, []);
-  const arrivals = !compactNotices && <NoticeStack notices={roomNotices.filter(n => n.kind === 'join' || n.kind === 'leave')} dismiss={dismiss} />;
+  const arrivals = !compactNotices && <NoticeStack notices={roomNotices.filter(n => n.kind === 'join' || n.kind === 'leave' || n.kind === 'created')} dismiss={dismiss} />;
   const pushNotice = useCallback(
     (notice: Notice, ms: number) => {
-      setNotices((shown) => [...shown.filter((n) => n.id !== notice.id), notice].slice(-3));
+      // Give incoming activity the creation pill's slot immediately.
+      setNotices((shown) => [
+        ...shown.filter((n) => n.id !== notice.id && n.kind !== 'created'), notice,
+      ].slice(-3));
       clearTimeout(noticeTimers.current.get(notice.id));
       noticeTimers.current.set(
         notice.id,
@@ -486,6 +497,9 @@ export default function WatchRoom({
     },
     [dismiss],
   );
+  useEffect(() => {
+    if (entryNotice) pushNotice({ id: 'created', kind: 'created', title: entryNotice, text: '' }, 2800);
+  }, [entryNotice, pushNotice]);
   useEffect(() => {
     const timers = noticeTimers.current;
     return () => timers.forEach(clearTimeout);
@@ -1109,7 +1123,7 @@ useEffect(() => {
   };
   return (
     <div inert={authOpen} className={`watch-app ${panel ? 'with-panel' : ''}`}>
-      <RoomAppearance room={room} host={isHost} connected={connected} user={authUser}
+      <RoomAppearance motionPaused={!!screen.owner || call.inCall || !!room.currentId} room={room} host={isHost} connected={connected} user={authUser}
         open={settingsOpen} close={() => setSettingsOpen(false)} notify={notify}
         rename={onAccountNameChange} logout={onAccountLogout} />
       <header className="room-header">
@@ -1856,7 +1870,7 @@ useEffect(() => {
           )}
         </div>
       </nav>
-      {!fullscreen && <NoticeStack notices={compactNotices ? roomNotices : roomNotices.filter(n => n.kind !== 'join' && n.kind !== 'leave')} dismiss={dismiss} />}
+      {!fullscreen && <NoticeStack notices={compactNotices ? roomNotices : roomNotices.filter(n => n.kind !== 'join' && n.kind !== 'leave' && n.kind !== 'created')} dismiss={dismiss} />}
       {modal === 'media' && (
         <Modal
           title="What’s the mood tonight?"

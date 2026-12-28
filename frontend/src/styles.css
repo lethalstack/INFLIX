@@ -2384,7 +2384,7 @@ input[type='file']::file-selector-button {
   filter: brightness(1.1);
 }
 
-/* Separate circular close control */
+/* Allow space around the floating close button. */
 
 .inflix-install-floating .inflix-install-dismiss {
   position: absolute;
@@ -2446,10 +2446,7 @@ input[type='file']::file-selector-button {
   z-index: 1;
 }
 
-.inflix-install-animated .inflix-install-content > .inflix-install-dismiss {
-  position: absolute;
-  z-index: 5;
-}
+
 
 @keyframes inflix-banner-enter {
   from {
@@ -2785,6 +2782,50 @@ html body .entry .pill:focus-within {
   .media-short-label { display: inline; }
 }
 @media (max-width: 370px) {
-  .inflix-install-banner-action svg, .inflix-install-banner-copy p { display: none; }
+  .inflix-install-floating .inflix-install-content { grid-template-columns: minmax(0,1fr) auto; }
+  .inflix-install-banner-logo, .inflix-install-banner-action svg, .inflix-install-banner-copy p { display: none; }
   .inflix-install-banner-copy h3 { margin: 0; }
+}
+
+.install-guide ol { padding-inline-start: 20px; line-height: 1.55; }
+.install-guide li + li { margin-top: 12px; }
+@supports (-webkit-touch-callout: none) {
+  html { -webkit-text-size-adjust: 100%; }
+  body :is(input:not([type=range],[type=checkbox],[type=radio],[type=file]),textarea,select,[contenteditable=true]) {
+    font-size: max(16px, 1rem) !important;
+  }
+}
+
+body .toast.direct-notice {
+  height: max-content;
+  max-width: calc(100vw - 28px);
+  padding: 7px 14px;
+  gap: 7px;
+  border-radius: 999px;
+  border-color: #ffffff36;
+  background: linear-gradient(115deg,#30313bf5,#1a1b23fa);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #fafaff;
+  pointer-events: none;
+}
+body .toast.direct-notice svg { color: #ff4864; }
+@media (prefers-reduced-motion: no-preference) {
+  .watch-app .notice.notice-created,
+  .watch-app .notice.notice-join,
+  body .toast.direct-notice {
+    animation: crystal-in .34s ease-out both, crystal-out .55s ease-in var(--fade-at, 3.25s) forwards;
+  }
+  .watch-app .notice-created { --fade-at: 2.25s; }
+  body .toast.direct-notice { --fade-at: 3.05s; }
+  @keyframes crystal-in {
+    from { opacity: 0; translate: 0 -5px; filter: blur(3px) brightness(1.5); }
+    to { opacity: 1; translate: 0 0; filter: none; }
+  }
+  @keyframes crystal-out {
+    from { opacity: 1; }
+    45% { opacity: .76; filter: brightness(1.35) blur(.5px); }
+    to { opacity: 0; filter: brightness(1.6) blur(4px); }
+  }
 }

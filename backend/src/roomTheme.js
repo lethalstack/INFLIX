@@ -1,11 +1,20 @@
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import sharp from 'sharp';
 import themes from '../../shared/themes.json' with { type: 'json' };
 
-const presets = new Set(['default', ...Object.values(themes).flatMap(Object.keys)]);
+// Vite refreshes the picker when the catalogue changes, but Node caches JSON imports.
+async function isPreset(name) {
+  if (name === 'default') return true;
+  if (typeof name !== 'string' || name === 'custom') return false;
+  const catalog = process.env.NODE_ENV === 'production'
+    ? themes
+    : JSON.parse(await readFile(new URL('../../shared/themes.json', import.meta.url), 'utf8'));
+  return Object.values(catalog).some(group => Object.hasOwn(group, name));
+}
 
 export async function prepareTheme(input) {
-  if (presets.has(input?.name)) return { name: input.name };
+  if (await isPreset(input?.name)) return { name: input.name };
   // Accept only the bounded JPEG produced by the picker. Strip metadata and
   // re-encode before sending anything to another participant.
   const image = input?.image;

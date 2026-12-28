@@ -18,7 +18,7 @@ test('push wakes a stopped worker with all INFLIX windows closed', async ({
       },
     }),
   );
-  const context = await chromium.launchPersistentContext(dir, { channel: 'chromium' });
+  const context = await chromium.launchPersistentContext(dir, { channel: 'chromium', permissions: ['notifications'] });
   try {
     const page = context.pages()[0];
 
@@ -44,7 +44,7 @@ test('push wakes a stopped worker with all INFLIX windows closed', async ({
     });
     await expect.poll(() => registrationId).not.toBe('');
     await page.close();
-    for (const kind of ['direct', 'online', 'room', 'post', 'reminder']) {
+    for (const kind of ['direct', 'online', 'party', 'room', 'post', 'reminder']) {
       await protocol.send('ServiceWorker.stopAllWorkers');
       await expect.poll(() => status).toBe('stopped');
       expect(context.pages().map((p) => p.url())).toEqual(['about:blank']);

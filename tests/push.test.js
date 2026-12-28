@@ -4,7 +4,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createHash, randomUUID } from 'node:crypto';
 import { ensureAuthSchema, getAuthDb, closeAuthDb } from '../backend/src/database/db.js';
-import { registerPush, deliverBatch, scheduleReminders, queueRoom } from '../backend/src/push.js';
+import { partyReceipt, registerPush, deliverBatch, scheduleReminders, queueRoom } from '../backend/src/push.js';
 import { worldAction } from '../backend/src/world/service.js';
 
 test('alerts target the right devices, skip edits and reads, and retire expired subscriptions', async (t) => {
@@ -86,6 +86,18 @@ test('alerts target the right devices, skip edits and reads, and retire expired 
     [endpoint('b')],
   );
   assert.match(delivered[0][1].title, /Rakesh is online/);
+  delivered.length = 0;
+  await act('a', 'party', '', { receipt: partyReceipt('b') });
+  assert.equal(await deliverBatch(send), 0);
+  const receipt = partyReceipt('a');
+  await act('a', 'party', '', { receipt });
+  await deliverBatch(send);
+  assert.deepEqual(delivered.map(([url]) => url), [endpoint('b')]);
+  assert.equal(delivered[0][1].kind, 'party');
+  assert.match(delivered[0][1].title, /Rakesh/);
+  assert.equal(delivered[0][1].user, undefined);
+  await act('a', 'party', '', { receipt });
+  assert.equal(await deliverBatch(send), 0);
   await sql("UPDATE world_profiles SET seen=0 WHERE user='a'");
   await act('a', 'heartbeat');
   assert.equal(await deliverBatch(send), 0);
@@ -170,7 +182,7 @@ test('closed app shows World alerts and opens Connections when tapped', async ()
     readFileSync(new URL('../frontend/public/stream-sw.js', import.meta.url), 'utf8'),
     { self },
   );
-  for (const kind of ['direct', 'online']) {
+  for (const kind of ['direct', 'online', 'party']) {
     let task;
     const waitUntil = (promise) => {
       task = promise;

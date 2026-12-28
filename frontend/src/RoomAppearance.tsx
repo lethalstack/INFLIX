@@ -9,6 +9,7 @@ import {
   Orbit,
   Film,
   ImagePlus,
+  Sparkles,
   Moon,
   Undo2,
   ChevronDown,
@@ -26,7 +27,7 @@ import type { Room } from './types';
 import './RoomAppearance.css';
 
 const groups: Record<string, Record<string, string>> = { ...catalog, 'Custom Upload': {} };
-const icons = [Moon, Grid2X2, Layers, Orbit, Circle, Film, ImagePlus];
+const icons = [Moon, Grid2X2, Layers, Orbit, Circle, Film, Sparkles, ImagePlus];
 const entries = Object.entries(groups);
 const values = new Map(entries.flatMap(([, group]) => Object.entries(group)));
 const original = { name: 'default' };
@@ -44,7 +45,7 @@ function paint({ name, image }: Choice, thumbnail = false) {
     : image;
   if (!src || (!value && !/^data:image\/(jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(src)))
     return 'var(--void)';
-  const dim = thumbnail ? 0.12 : name === 'custom' ? 0.68 : name in catalog.Textures ? 0.66 : 0.47;
+  const dim = Object.hasOwn(catalog.Live, name) ? 0 : thumbnail ? 0.12 : name === 'custom' ? 0.68 : name in catalog.Textures ? 0.66 : 0.47;
   return (
     'linear-gradient(rgb(0 0 0 / ' +
     dim +
@@ -85,6 +86,7 @@ async function processPhoto(file: File) {
 }
 
 type Props = {
+  motionPaused: boolean;
   room: Room;
   host: boolean;
   connected: boolean;
@@ -155,14 +157,25 @@ export default function RoomAppearance(props: Props) {
     image: version && photo?.version === version ? photo.image : undefined,
   };
   const choice = open && host && preview ? preview : current;
+  const live = Object.hasOwn(catalog.Live, choice.name);
+  const [hidden, setHidden] = useState(document.hidden);
+  useEffect(() => {
+    if (!live) return;
+    const update = () => setHidden(document.hidden);
+    update();
+    document.addEventListener('visibilitychange', update);
+    return () => document.removeEventListener('visibilitychange', update);
+  }, [live]);
   return (
     <>
       <div
+        data-sky={live || undefined}
+        data-live={live && !props.motionPaused && !hidden ? 'on' : undefined}
         aria-hidden="true"
         className="room-wallpaper"
         key={choice.name + (preview?.image?.length ?? version ?? '') + !!choice.image}
         data-theme={choice.name}
-        style={{ background: paint(choice) }}
+        style={live ? { '--sky': paint(choice) } as React.CSSProperties : { background: paint(choice) }}
       />
       {open &&
         createPortal(

@@ -1,4 +1,4 @@
-import { queueWorld, queueOnline } from '../push.js';
+import { queueWorld, queueOnline, queueParty } from '../push.js';
 import { validPoster } from './posters.js';
 import { randomUUID } from 'node:crypto';
 import { getAuthDb } from '../database/db.js';
@@ -74,6 +74,9 @@ export async function worldAction(user, input, clock = Date.now) {
         result.thread = unread.thread;
         break;
       }
+      case 'party':
+        await queueParty(run, user, input.receipt, now);
+        break;
       case 'heartbeat': {
         const before = await one('SELECT visible,seen FROM world_profiles WHERE user=?', user);
         if (before?.visible && now - before.seen >= 90000) {

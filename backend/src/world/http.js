@@ -44,7 +44,7 @@ export async function worldHandler(req, res, { defer } = {}) {
     if (action === 'listen') return streamWorld(res, user, section);
     if (action === 'posters') return res.json({ items: await lookupPosters(title) });
     const { audience, ...result } = await worldAction(user, req.body);
-    if (action === 'send' || action === 'save' || (action === 'heartbeat' && audience)) {
+    if (action === 'party' || action === 'send' || action === 'save' || (action === 'heartbeat' && audience)) {
       const delivery = wakePush();
       if (defer) defer(delivery);
     }

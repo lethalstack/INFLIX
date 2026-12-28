@@ -1,9 +1,9 @@
-import { useAlerts } from './Alerts';
+import { announceParty, chime, useAlerts } from './Alerts';
 import { forgetResume, saveResume } from './roomResume';
 import { ButtonLoading, Loading, ConnectionScreen } from './Loading';
 import { handleRoomBack, useRoomBack } from './useRoomBack';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, Info, Copy, Link2, Users } from 'lucide-react';
+import { MessageCircle, ArrowLeft, ArrowRight, Check, Info, Copy, Link2, Users } from 'lucide-react';
 import { Modal } from './components';
 import { callState, getIdentity, rememberIdentity, request, socket } from './lib';
 import {
@@ -234,9 +234,21 @@ type AuthUser = {
   avatarUrl?: string | null;
 };
 
+function joinedLabel(room: Room) {
+  const host = room.participants.find(p => p.id === room.hostId);
+  return host ? 'You joined ' + host.name + '’s room' : 'You joined the room';
+}
+
 export default function App() {
   const [identity, setIdentity] = useState<Identity>(getIdentity);
   const [room, setRoom] = useState<Room | null>(null);
+
+  const [entryNotice, setEntryNotice] = useState('');
+  const hosting = useRef(false);
+  useLayoutEffect(() => {
+    hosting.current = room?.hostId === identity.id;
+    if (!room) setEntryNotice('');
+  }, [room?.code, room?.hostId, identity.id]);
 
   const previousRoomCode = useRef<string | null>(null);
   const previousLocalUrls = useRef<Set<string>>(new Set());
@@ -382,7 +394,7 @@ export default function App() {
   const [roomName, setRoomName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [toast, setToast] = useState<{ message: string; success: boolean } | null>(null);
+  const [toast, setToast] = useState<{ message: string; success: boolean; direct?: boolean } | null>(null);
   useRoomBack('app', !!authMode || !!dialog, () => {
     if (authMode) closeAuth();
     else setDialog(null);
@@ -413,8 +425,8 @@ export default function App() {
   // hand it back untouched.
   const scrollMemo = useRef(0);
   const previousScreen = useRef(screen);
-  const notify = useCallback((message: string, kind?: 'success') => {
-    setToast({ message, success: kind === 'success' });
+  const notify = useCallback((message: string, kind?: 'success' | 'direct') => {
+    setToast({ message, success: kind === 'success', direct: kind === 'direct' });
   }, []);
   const [worldTarget, setWorldTarget] = useState<{section: string}>();
   useEffect(() => {
@@ -496,7 +508,7 @@ export default function App() {
       try {
         for (let attempt = 0; valid(); attempt++) {
           try {
-            const data = await request<{ room: Room }>('room:join', {
+            const data = await request<{ room: Room; fresh?: boolean }>('room:join', {
               code: restore,
               identity: identityRef.current,
               call: callState,
@@ -504,6 +516,10 @@ export default function App() {
 
             if (!valid()) return;
 
+            if (!activeCode.current && data.fresh && data.room.hostId !== identityRef.current.id) {
+              setEntryNotice(joinedLabel(data.room));
+              chime('join');
+            }
             activeCode.current = restore;
             if (isStandaloneApp() || document.visibilityState !== 'visible')
               saveResume(restore, identityRef.current);
@@ -628,7 +644,10 @@ export default function App() {
       setScreen(null);
       setDialog(null);
       history.pushState({}, '', '/');
-      notify(message);
+      if (message === 'The host ended this watch party. See you next time!') {
+        if (!hosting.current) notify(message);
+        chime('ended');
+      } else notify(message);
     };
     const retrying = () => setReconnecting(true);
     const stopRetry = () => setReconnecting(false);
@@ -665,7 +684,7 @@ export default function App() {
   }, [notify]);
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(null), 4500);
+    const timer = setTimeout(() => setToast(null), toast.direct ? 3600 : 4500);
     return () => clearTimeout(timer);
   }, [toast]);
   useEffect(() => {
@@ -706,10 +725,11 @@ export default function App() {
     setError('');
     try {
       const user = { ...identity, name: name.trim() };
-      const result = await request<{ room: Room }>(
+      const result = await request<{ room: Room; receipt?: unknown; fresh?: boolean }>(
         mode === 'create' ? 'room:create' : 'room:join',
         {
           identity: user,
+          account: mode === 'create' ? authUser?.id : undefined,
           name: roomName.trim() || 'The Afterhours',
           code: code.toUpperCase().trim(),
         },
@@ -719,6 +739,14 @@ export default function App() {
       setIdentity(user);
       activeCode.current = result.room.code;
       setRoom(result.room);
+      if (mode === 'create') {
+        setEntryNotice('Your room is ready');
+        chime('created');
+        if (authUser && result.receipt) void announceParty(authUser.id, result.receipt);
+      } else if (result.fresh !== false && result.room.hostId !== user.id) {
+        setEntryNotice(joinedLabel(result.room));
+        chime('join');
+      }
       setScreen(null);
       history.pushState({}, '', `/room/${result.room.code}`);
       closeDialog();
@@ -833,6 +861,7 @@ export default function App() {
           fallback={<Loading mode="screen" network message="Setting the scene…" />}
         >
           <WatchRoom
+            entryNotice={entryNotice}
             worldUnread={worldUnread}
             onAuth={setAuthMode}
             authOpen={!!authMode}
@@ -969,8 +998,8 @@ export default function App() {
         </Modal>
       )}
       {toast && (
-        <div className="toast" role="status">
-          {toast.success ? <Check size={18} /> : <Info className="toast-info" size={18} />}
+        <div className={toast.direct ? 'toast direct-notice' : 'toast'} role="status">
+          {toast.direct ? <MessageCircle size={15} /> : toast.success ? <Check size={18} /> : <Info className="toast-info" size={18} />}
           <span>{toast.message}</span>
         </div>
       )}

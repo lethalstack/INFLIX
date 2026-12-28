@@ -1370,10 +1370,8 @@ test('every reaction produces one matching wave on desktop and phone', async ({ 
     await page.getByRole('button', { name: 'Room settings' }).click();
     await page.getByRole('button', { name: 'End room for everyone' }).click();
     await page.getByRole('button', { name: 'End room', exact: true }).click();
-    for (const viewer of viewers) {
-      await expect(viewer.locator('.toast')).toContainText('ended this watch party');
-      await expect(viewer.locator('.toast')).toHaveCSS('border-radius', '999px');
-    }
+    await expect(phone.locator('.toast')).toContainText('ended this watch party');
+    await expect(page.locator('.toast')).toHaveCount(0);
   } finally {
     await phone.close();
   }
@@ -2322,7 +2320,7 @@ test('mobile widths keep install, room controls, join notice and both media sour
   await joinRoom(guest, url, 'Light');
   await expect(page.locator('.notice-join')).toHaveText('Light joined');
   await expect(page.locator('.notice-join svg')).toHaveCSS('color', 'rgb(255, 41, 72)');
-  await page.locator('.notice-join').evaluate(async el => { await Promise.all(el.getAnimations().map(a => a.finished)); });
+  await page.locator('.notice-join').evaluate(async el => { await Promise.all(el.getAnimations().filter(a => a.effect?.getTiming().delay === 0).map(a => a.finished)); });
   const inset = await page.locator('.notice-join').evaluate(el => {
     const pill = el.getBoundingClientRect();
     const player = el.closest('.player-shell')!.getBoundingClientRect();
@@ -2368,6 +2366,8 @@ test('touch phone panels and unread badge fit across rotation and breakpoints', 
     await expect(phone.locator('.player-shell .notice-join')).toHaveCount(0);
     await phone.screenshot({ path: test.info().outputPath('join.png'), animations: 'disabled' });
     const popup = phone.locator('.notice-chat');
+    await expect(popup.locator('.notice-icon svg')).toHaveCSS('color', 'rgb(255, 41, 72)');
+    await expect(popup).toHaveCSS('animation-name', 'chat-arrive');
     const box = (await popup.boundingBox())!;
     const pill = (await join.boundingBox())!;
     expect(pill.y - box.y - box.height).toBeCloseTo(8, 0);
@@ -2395,4 +2395,209 @@ test('touch phone panels and unread badge fit across rotation and breakpoints', 
     await guest.close();
     await phone.close();
   }
+});
+
+test('room moments show creation in the notice stack and closure only to guests', async ({ page, browser }) => {
+  // Observe scheduled tones without replacing the audio implementation.
+  const guest = await browser.newPage({ viewport: { width: 430, height: 932 }, hasTouch: true, isMobile: true });
+  for (const viewer of [page, guest]) await viewer.addInitScript(() => {
+    const ramp = AudioParam.prototype.exponentialRampToValueAtTime;
+    AudioParam.prototype.exponentialRampToValueAtTime = function(value, at) {
+      if (value > 100) document.documentElement.dataset.tones =
+        (document.documentElement.dataset.tones || '') + Math.round(value) + ',';
+      return ramp.call(this, value, at);
+    };
+  });
+  try {
+    const url = await createRoom(page);
+    const pill = page.locator('.notice-stack .notice-created');
+    await expect(pill).toHaveText('Your room is ready');
+    for (const width of [1440, 430, 325, 1440]) {
+      await page.setViewportSize({ width, height: 820 });
+      const anchor = width >= 1024 ? '.player-shell' : '.watch-app > .notice-stack';
+      await expect(page.locator(anchor + ' .notice-created')).toBeVisible();
+      const box = (await pill.boundingBox())!;
+      expect(box.height).toBeLessThan(44);
+      expect(box.y).toBeLessThan(155);
+      expect(box.x + box.width).toBeLessThan(width);
+    }
+    await expect(page.locator('html')).toHaveAttribute('data-tones', /432,648,/);
+    await joinRoom(guest, url);
+    await expect(guest.locator('.notice-created')).toHaveText('You joined Advitiya’s room');
+    await expect(guest.locator('html')).toHaveAttribute('data-tones', /311,519,830,/);
+    await page.getByRole('button', { name: 'Room settings' }).click();
+    await page.getByRole('button', { name: 'End room for everyone' }).click();
+    await page.getByRole('button', { name: 'End room', exact: true }).click();
+    await expect(guest.locator('.toast')).toContainText('ended this watch party');
+    await expect(page.locator('.toast')).toHaveCount(0);
+    await expect(page.locator('html')).toHaveAttribute('data-tones', /576,360,/);
+    await expect(guest.locator('.notice-created')).toHaveCount(0);
+  } finally {
+    await guest.close();
+  }
+});
+
+for (const device of ['iPhone', 'iPad']) {
+  test(`Apple install guide and room layout on ${device}`, async ({ browser, baseURL }) => {
+    const tablet = device === 'iPad';
+    const sizes = tablet ? [[820,1180],[1180,820],[768,1024]] : [[430,932],[932,430],[375,667]];
+    const phone = await browser.newPage({
+      baseURL, hasTouch: true, isMobile: true,
+      viewport: { width: sizes[0][0], height: sizes[0][1] },
+      userAgent: 'Mozilla/5.0 (' + (tablet ? 'Macintosh; Intel Mac OS X 10_15' : 'iPhone; CPU iPhone OS 17_0 like Mac OS X') + ') AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1',
+    });
+    try {
+      if (tablet) await phone.addInitScript(() => Object.defineProperty(navigator, 'platform', { value: 'MacIntel' }));
+      await phone.goto('/');
+      const banner = phone.locator('.inflix-install-floating');
+      await expect(banner).toBeVisible({ timeout: 5000 });
+      await banner.getByRole('button', { name: 'Install INFLIX' }).click();
+      await expect(phone.locator('.install-guide')).toContainText('Add to Home Screen');
+      await phone.locator('.install-guide .modal-close').click();
+      for (const [width, height] of sizes) {
+        await phone.setViewportSize({ width, height });
+        await expect(banner).toBeInViewport({ ratio: 0.99 });
+        const close = banner.locator('.inflix-install-dismiss');
+        await expect(close).toBeInViewport({ ratio: 1 });
+        expect((await close.boundingBox())!.y).toBeLessThan((await banner.boundingBox())!.y);
+      }
+      await createRoom(phone);
+      await phone.getByRole('button', { name: 'Dive IN' }).click();
+      for (const [width, height] of sizes) {
+        await phone.setViewportSize({ width, height });
+        await expect(phone.locator('.media-modal')).toBeInViewport({ ratio: 0.99 });
+        await expect.poll(() => phone.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+        expect(await phone.getByLabel('Media link').evaluate(el => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16);
+      }
+    } finally { await phone.close(); }
+  });
+}
+
+test('live wallpapers respect reduced motion and stop when media is loaded', async ({ page }) => {
+  await page.route('**/api/auth/me', route =>
+    route.fulfill({ json: { user: { id: 'host', displayName: 'Alex' } } }));
+  await page.route('https://media.example.test/**', serveMedia);
+  await createRoom(page);
+  await page.getByRole('button', { name: 'Account menu' }).click();
+  await page.getByRole('menuitem', { name: 'Settings' }).click();
+  const dialog = page.locator('dialog.inflix-settings');
+  for (const name of ['Live', 'Milky Way', 'Apply']) {
+    await dialog.getByRole('button', { name, exact: true }).click();
+  }
+  const wall = page.locator('.room-wallpaper');
+  const motion = () => wall.evaluate(el => getComputedStyle(el, '::before').animationName);
+  const stars = () => wall.evaluate(el => getComputedStyle(el, '::after').animationName);
+  await expect.poll(stars).toBe('star-glide');
+  await expect.poll(motion).toBe('wall-drift');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect.poll(motion).toBe('none');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect.poll(motion).toBe('wall-drift');
+  await addFixture(page);
+  await expect(wall).toHaveAttribute('data-theme', 'Milky Way');
+  await expect.poll(stars).toBe('none');
+  await expect.poll(motion).toBe('none');
+});
+
+test('Android install stays visible and prefers the native prompt', async ({ browser, baseURL }) => {
+  const phone = await browser.newPage({ baseURL, viewport: { width: 390, height: 844 },
+    isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (Linux; Android 14) Chrome/131 Mobile Safari/537.36' });
+  try {
+    await phone.goto('/');
+    await phone.locator('.l-manifesto').first().scrollIntoViewIfNeeded();
+    const install = phone.locator('.inflix-install-floating');
+    await expect(install).toBeVisible();
+    await install.getByRole('button', { name: 'Install INFLIX' }).click();
+    await expect(phone.locator('.direct-notice')).toBeVisible();
+    await phone.evaluate(() => window.dispatchEvent(Object.assign(new Event('beforeinstallprompt'), {
+      prompt: async () => { document.body.dataset.prompted = 'yes'; },
+      userChoice: Promise.resolve({ outcome: 'dismissed' }),
+    })));
+    await install.getByRole('button', { name: 'Install INFLIX' }).click();
+    await expect(phone.locator('body')).toHaveAttribute('data-prompted', 'yes');
+    await expect(phone.locator('.install-guide')).toHaveCount(0);
+    await expect(install).toBeVisible();
+  } finally { await phone.close(); }
+});
+
+test('Connections messages display a slim single-line notification', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.route('**/api/auth/me', route =>
+    route.fulfill({ json: { user: { id: 'test', displayName: 'Alex' } } }));
+  let unread = 0;
+  await page.route('**/api/world', route => route.fulfill({ json: { unread } }));
+  await createRoom(page);
+  unread = 1;
+  await page.evaluate(() => window.dispatchEvent(new Event('inflix-read')));
+  const pill = page.locator('.direct-notice');
+  await expect(pill).toHaveText('Connections · New message');
+  await expect(pill).toBeInViewport({ ratio: 1 });
+  expect((await pill.boundingBox())!.height).toBeLessThan(38);
+});
+
+test('phone profile and incoming chat stay clickable above open IZO', async ({ page, browser }) => {
+  await page.setViewportSize({ width: 430, height: 932 });
+  await page.route('**/api/auth/me', route =>
+    route.fulfill({ json: { user: { id: 'host', displayName: 'Alex' } } }));
+  const url = await createRoom(page);
+  const guest = await browser.newPage();
+  try {
+    await joinRoom(guest, url);
+    await page.getByLabel('Open IZO').click();
+    await expect(page.locator('.inflix-ai.is-open')).toBeVisible();
+    await page.locator('.room-account-button').click();
+    const settings = page.getByRole('menuitem', { name: 'Settings' });
+    await settings.click({ trial: true });
+    await page.locator('.room-account-button').click();
+    await guest.locator('.room-dock [title="Chat"]').click();
+    await guest.getByLabel('Message your room').fill('Hello there');
+    await guest.getByRole('button', { name: 'Send message', exact: true }).click();
+    await expect(page.locator('.inflix-ai.is-open')).toBeVisible();
+    await page.locator('.notice-chat .notice-body').click({ trial: true, timeout: 4000 });
+    await page.locator('.notice-chat').evaluate(el => el.addEventListener('animationstart', event => {
+      document.body.dataset.exitAnimation = (event as AnimationEvent).animationName;
+    }));
+    await page.getByRole('button', { name: 'Dismiss notification' }).click();
+    await expect(page.locator('body')).toHaveAttribute('data-exit-animation', 'chat-depart');
+    await expect(page.locator('.notice-chat')).toHaveCount(0);
+  } finally { await guest.close(); }
+});
+
+test('new live skies load and only move while idle', async ({ page }) => {
+  await page.route('**/api/auth/me', route =>
+    route.fulfill({ json: { user: { id: 'host', displayName: 'Alex' } } }));
+  await page.route('https://media.example.test/**', serveMedia);
+  await createRoom(page);
+  const wall = page.locator('.room-wallpaper');
+  const animations = () => wall.evaluate(el =>
+    ['::before', '::after'].map(layer => getComputedStyle(el, layer).animationName));
+  for (const [name, motion] of [
+    ['Midnight Rain', 'rain-fall'], ['Northern Lights', 'polar-sway'],
+    ['Silver Smoke', 'smoke-rise'], ['Blue Skies', 'cloud-drift'], ['Winter Snow', 'winter-fall'],
+    ['Himalayan Dawn', 'winter-fall'],
+  ]) {
+    await page.getByRole('button', { name: 'Account menu' }).click();
+    await page.getByRole('menuitem', { name: 'Settings' }).click();
+    const dialog = page.locator('dialog.inflix-settings');
+    for (const label of ['Live', name, 'Preview', 'Apply'])
+      await dialog.getByRole('button', { name: label, exact: true }).click();
+    await expect(wall).toHaveAttribute('data-theme', name);
+    await expect.poll(animations).toContain(motion);
+    if (name === 'Midnight Rain') {
+      await expect.poll(() => wall.evaluate(el => getComputedStyle(el, '::after').backgroundImage)).toContain('/wallpapers/rain.svg');
+    }
+    await wall.evaluate(async el => {
+      const url = getComputedStyle(el, '::before').backgroundImage.match(/url\("([^"]+)"\)/)![1];
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+    });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect.poll(animations).toEqual(['none', 'none']);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(animations).toContain('winter-fall');
+  await addFixture(page);
+  await expect.poll(animations).toEqual(['none', 'none']);
 });

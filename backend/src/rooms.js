@@ -1,5 +1,6 @@
+import { memberMessage } from './roomMessages.js';
 import { attachMediaRelay } from './mediaRelay.js';
-import { queueRoom } from './push.js';
+import { partyReceipt, queueRoom } from './push.js';
 import recovery from '../../shared/roomRecovery.json' with { type: 'json' };
 import { prepareTheme, themeInfo, themeImage } from './roomTheme.js';
 import { roomReaction } from './reaction.js';
@@ -213,6 +214,7 @@ export function attachRooms(
     supportsThemes: true,
     theme: themeInfo(room),
     messages: full ? room.messages : room.messages.slice(-STATE_MESSAGES),
+    messageRotation: undefined,
     banned: undefined,
     participants: [...room.people.values()].map(({ token, socketId, timer, ...person }) => person),
     people: undefined,
@@ -253,7 +255,7 @@ export function attachRooms(
     timers.delete(person.timer);
     room.people.delete(id);
     room.queueAccess = room.queueAccess.filter((p) => p !== id);
-    system(room, `${person.name} left the room.`);
+    system(room, memberMessage(room, 'leave', person.name));
     if (!room.people.size) {
       room.lastActivity = Date.now();
       if (isAbandoned(room, [], emptyMs)) discard(room);
@@ -352,9 +354,9 @@ export function attachRooms(
       else await commitJoin();
       socket.data = { code: room.code, personId: user.id };
       await socket.join(room.code);
-      if (!existing) system(room, `${user.name} joined. Make yourself at home!`);
+      if (!existing) system(room, memberMessage(room, 'join', user.name));
       broadcast(room);
-      return { room: snapshot(room, true) };
+      return { room: snapshot(room, true), fresh: !existing };
     };
     event('room:create', async (data) => {
       const input = z.object({ identity, name: z.string().trim().min(1).max(48) }).parse(data);
@@ -389,7 +391,7 @@ export function attachRooms(
         messages: [],
       };
       rooms.set(code, room);
-      return join(room, input.identity);
+      return { ...await join(room, input.identity), receipt: partyReceipt(data.account) };
     });
     event('room:join', (data) => {
       const input = z.object({ code: codeSchema, identity, call: callSchema }).parse(data);

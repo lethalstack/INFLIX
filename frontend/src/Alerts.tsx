@@ -60,7 +60,7 @@ export function AlertButton({ compact = false }: { compact?: boolean }) {
 
 // Two short, overlapping glass transients with a softer, lower room-chat variant.
 let audio: AudioContext | undefined;
-const lastTone = { join: 0, leave: 0, message: 0 };
+const lastTone = { created: 0, ended: 0, join: 0, leave: 0, message: 0 };
 function unlock() {
   if (!window.AudioContext || muted()) return;
   try {
@@ -70,8 +70,17 @@ function unlock() {
     /* Visual notifications still work without audio. */
   }
 }
-export function chime(kind: 'room' | 'direct' | 'post' | 'join' | 'leave') {
-  const group = kind === 'join' || kind === 'leave' ? kind : 'message';
+export function chime(kind: 'room' | 'direct' | 'post' | 'join' | 'leave' | 'created' | 'ended') {
+  // A fast room response can arrive before the browser finishes unlocking audio.
+  if ((kind === 'join' || kind === 'created') && audio?.state === 'suspended' && !muted() && !document.hidden) {
+    const context = audio;
+    const deadline = performance.now() + 1200;
+    void context.resume().then(() => {
+      if (context.state === 'running' && performance.now() < deadline) chime(kind);
+    }).catch(() => {});
+    return;
+  }
+  const group = kind === 'created' || kind === 'ended' || kind === 'join' || kind === 'leave' ? kind : 'message';
   if (
     !audio ||
     audio.state !== 'running' ||
@@ -83,7 +92,13 @@ export function chime(kind: 'room' | 'direct' | 'post' | 'join' | 'leave') {
   lastTone[group] = Date.now();
   const base = kind === 'leave' ? 380 : kind === 'join' ? 415 : kind === 'room' ? 640 : kind === 'direct' ? 800 : 720;
   const start = audio.currentTime;
-  for (const [delay, ratio, volume, decay] of kind === 'join' ? [
+  for (const [delay, ratio, volume, decay] of kind === 'created' ? [
+    [0, 0.6, 0.048, 0.21],
+    [0.105, 0.9, 0.04, 0.34],
+  ] : kind === 'ended' ? [
+    [0, 0.8, 0.042, 0.2],
+    [0.125, 0.5, 0.038, 0.36],
+  ] : kind === 'join' ? [
     [0, 0.75, 0.064, 0.105],
     [0.055, 1.25, 0.052, 0.17],
     [0.13, 2, 0.037, 0.35],
@@ -169,11 +184,21 @@ async function sync(code: string | undefined, token: string) {
   registered = !!code;
 }
 
+export async function announceParty(account: string, receipt: unknown) {
+  // The server deduplicates retries. Room entry never waits for this request.
+  const data = { action: 'party', account, receipt };
+  try {
+    await api(data);
+  } catch {
+    window.setTimeout(() => void api(data).catch(() => {}), 3000);
+  }
+}
+
 export function useAlerts(
   account: string,
   code: string | undefined,
   token: string,
-  notify: (message: string) => void,
+  notify: (message: string, kind?: 'direct') => void,
 ) {
   const [revision, refresh] = useState(0);
   const [badge, setBadge] = useState({ account: '', count: 0, incoming: 0, outgoing: 0 });
@@ -213,6 +238,7 @@ export function useAlerts(
     window.addEventListener(changed, update);
     window.addEventListener('online', update);
     window.addEventListener('pointerdown', unlock);
+    window.addEventListener('click', unlock);
     window.addEventListener('keydown', unlock);
     return () => {
       disposed = true;
@@ -221,6 +247,7 @@ export function useAlerts(
       window.removeEventListener(changed, update);
       window.removeEventListener('online', update);
       window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('click', unlock);
       window.removeEventListener('keydown', unlock);
     };
   }, [account, code, token]);
@@ -230,8 +257,8 @@ export function useAlerts(
     const receive = ({ data }: MessageEvent) => {
       if (data?.type !== 'inflix-alert' || muted()) return;
       if (data.kind === 'direct') update();
-      if (data.kind === 'post' || data.kind === 'online') {
-        notify(data.title + ' ' + data.body);
+      if (data.kind === 'post' || data.kind === 'online' || data.kind === 'party') {
+        notify(data.title + ' ' + data.body, 'direct');
         chime('post');
       }
     };
@@ -269,7 +296,7 @@ export function useAlerts(
                 .thread)
         ) {
           chime('direct');
-          notify('💬 New message in INFLIX World · Connections');
+          notify('Connections · New message', 'direct');
         }
         previous.current = { account, count: data.unread };
         setBadge({ ...previous.current, incoming: data.incoming ?? 0, outgoing: data.outgoing ?? 0 });

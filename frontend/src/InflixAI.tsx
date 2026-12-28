@@ -1637,5 +1637,5 @@ const switchAiMode = () => {
     </section>
   );
 
-  return isMobile ? createPortal(panel, document.body) : panel;
+  return isMobile ? createPortal(panel, document.querySelector('.watch-app') ?? document.body) : panel;
 }

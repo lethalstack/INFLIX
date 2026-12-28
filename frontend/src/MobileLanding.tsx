@@ -27,6 +27,7 @@ import {
   Check,
 } from 'lucide-react';
 import { Brand } from './components';
+import { getInstallSnapshot } from './install';
 import InstallPill from './InstallPill';
 
 /* ------------------------------------------------------------------ content */
@@ -304,7 +305,7 @@ export default function MobileLanding({
   const [tab, setTab] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [notice, setNotice] = useState('');
-  const [installVisible, setInstallVisible] = useState(false);
+  const [installVisible, setInstallVisible] = useState(() => ['android', 'ios'].includes(getInstallSnapshot().manual || ''));
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [feedbackCategory, setFeedbackCategory] = useState<'bug' | 'feature' | 'other'>('other');
   const [feedbackMessage, setFeedbackMessage] = useState('');

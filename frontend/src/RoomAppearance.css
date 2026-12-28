@@ -405,3 +405,97 @@
 .inflix-settings[data-preview='true'] footer button:not(.appearance-primary) {
   background: #ffffff10;
 }
+
+/* The sky and near stars stay behind the room. Only transforms move. */
+.room-wallpaper[data-sky] {
+  overflow: hidden;
+  background: #000;
+}
+.room-wallpaper[data-sky]::before,
+.room-wallpaper[data-sky]::after {
+  content: "";
+  position: absolute;
+  inset: -12px;
+  background: var(--sky);
+}
+.room-wallpaper[data-sky]::after {
+  inset: -22px;
+  background: url('/wallpapers/near-stars.svg') center / 100% 100% no-repeat;
+}
+@media (orientation: portrait) {
+  .room-wallpaper[data-theme="Spiral Galaxy"]::before { background-position: 64% center; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .room-wallpaper[data-live]::before {
+    animation: wall-drift 46s ease-in-out infinite alternate;
+  }
+  .room-wallpaper[data-live]::after {
+    animation: star-glide 26s ease-in-out infinite alternate;
+  }
+  @keyframes star-glide {
+    from { transform: translate(17px, -20px); }
+    to { transform: translate(-17px, 20px); }
+  }
+  @keyframes wall-drift {
+    from { transform: translate(8px, -6px); }
+    to { transform: translate(-8px, 6px); }
+  }
+}
+
+/* Weather scenes replace the foreground stars, even when motion is disabled. */
+.room-wallpaper:is([data-theme="Blue Skies"], [data-theme="Silver Smoke"])::after {
+  content: none;
+}
+.room-wallpaper:is([data-theme="Winter Snow"], [data-theme="Himalayan Dawn"])::after {
+  inset: -300px -15px 0;
+  background: url('/wallpapers/flurries.svg') repeat;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .room-wallpaper[data-live]:is([data-theme="Winter Snow"], [data-theme="Himalayan Dawn"], [data-theme="Midnight Rain"])::before { animation: none; }
+  .room-wallpaper[data-live][data-theme="Winter Snow"]::after {
+    animation: winter-fall 16s linear infinite;
+  }
+  .room-wallpaper[data-live][data-theme="Northern Lights"]::before {
+    animation: polar-sway 18s ease-in-out infinite alternate;
+  }
+  .room-wallpaper[data-live][data-theme="Silver Smoke"]::before {
+    animation: smoke-rise 23s ease-in-out infinite alternate;
+  }
+  .room-wallpaper[data-live][data-theme="Blue Skies"]::before {
+    animation: cloud-drift 38s ease-in-out infinite alternate;
+  }
+  .room-wallpaper[data-live][data-theme="Midnight Rain"]::after {
+    animation: rain-fall .85s linear infinite;
+  }
+  .room-wallpaper[data-live][data-theme="Himalayan Dawn"]::after {
+    animation: winter-fall 23s linear infinite;
+  }
+  @keyframes winter-fall {
+    0% { transform: translate(0,0); }
+    33% { transform: translate(12px,99px); }
+    70% { transform: translate(-9px,210px); }
+    100% { transform: translate(0,300px); }
+  }
+  @keyframes polar-sway {
+    from { transform: scale(1.08,1.04) translateY(1%); opacity: .78; }
+    to { transform: scale(1.02,1.18) translateY(-3%); opacity: 1; }
+  }
+  @keyframes smoke-rise {
+    from { transform: translate(-3%,5%) scale(1.13); opacity: .7; }
+    to { transform: translate(3%,-6%) scale(1.22); opacity: 1; }
+  }
+  @keyframes cloud-drift {
+    from { transform: translateX(-8%) scale(1.17); }
+    to { transform: translateX(8%) scale(1.17); }
+  }
+  @keyframes rain-fall {
+    to { transform: translate(-48px, 240px); }
+  }
+}
+.room-wallpaper[data-theme="Midnight Rain"]::after {
+  inset: -240px -48px 0 0;
+  background: url('/wallpapers/rain.svg') repeat;
+}
+.room-wallpaper[data-theme="Himalayan Dawn"]::after {
+  opacity: .82;
+}

@@ -705,3 +705,26 @@ test('a file owner can finish their playing clip once while the host is still bu
   assert.equal(state.playback.playing, true);
   assert.equal(state.playback.position, 0);
 });
+
+test('room chat cycles all ten greetings and named farewells without repeating on reconnect', async () => {
+  const { room } = await setup();
+  const greetings = new Set(), farewells = new Set();
+  for (let i = 0; i < 10; i++) {
+    const name = 'Visitor' + i;
+    const visitor = await guest(room, name);
+    const welcome = visitor.room.messages.at(-1);
+    assert.ok(welcome.system && welcome.text.startsWith(name));
+    assert.ok(welcome.text.length <= name.length + 26);
+    greetings.add(welcome.text.slice(name.length));
+    const restored = await client();
+    const back = await emit(restored, 'room:join', { identity: visitor.identity, code: room.code });
+    assert.equal(back.room.messages.at(-1).id, welcome.id);
+    assert.equal((await emit(restored, 'room:leave')).ok, true);
+    const goodbye = service.rooms.get(room.code).messages.at(-1);
+    assert.ok(goodbye.system && goodbye.text.startsWith(name));
+    assert.ok(goodbye.text.length <= name.length + 26);
+    farewells.add(goodbye.text.slice(name.length));
+  }
+  assert.equal(greetings.size, 10);
+  assert.equal(farewells.size, 10);
+});

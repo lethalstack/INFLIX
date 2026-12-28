@@ -3846,7 +3846,7 @@ html body .account-dialog input:-webkit-autofill:focus {
   .player-shell .center-play svg {width:17px;height:17px}
 }
 
-.watch-app .notice-join {
+.watch-app :is(.notice-join, .notice-created) {
   align-self: flex-end;
   max-width: 100%;
   padding: 8px 14px;
@@ -3863,13 +3863,13 @@ html body .account-dialog input:-webkit-autofill:focus {
   position: absolute;
   inset: 14px 14px auto auto;
   width: min(300px, calc(100% - 84px));
-  z-index: 5;
+  z-index: 45;
 }
 @media (min-width: 1024px) {
-  .watch-app:has(.notice-join) > .notice-stack { margin-top: 50px; }
+  .watch-app:has(.notice-join, .notice-created) > .notice-stack { margin-top: 50px; }
 }
-.watch-app > .notice-stack .notice-join { order: 1; }
-.notice-join svg { flex: none; color: var(--rm-red); }
+.watch-app > .notice-stack :is(.notice-join, .notice-created) { order: 1; }
+:is(.notice-join, .notice-created) svg { flex: none; color: var(--rm-red); }
 .notice-chat { touch-action: pan-y; user-select: none; }
 .screen-preview {
   position: absolute;
@@ -3891,9 +3891,23 @@ html body .account-dialog input:-webkit-autofill:focus {
 .shared-screen:not(:fullscreen) .screen-tools button { min-height: 28px; }
 .screen-tools > span { display: flex; gap: 4px; min-width: 0; }
 .screen-tools b { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.notice-join strong {
+:is(.notice-join, .notice-created) strong {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
   color: white;
+}
+
+.watch-app .notice-chat .notice-icon { color: var(--rm-red); }
+.watch-app .notice-chat[data-exiting] { pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .watch-app .notice-chat { animation: chat-arrive var(--t-base) var(--ease); }
+  .watch-app .notice-chat[data-exiting] { animation: chat-depart .2s ease-in forwards; }
+  @keyframes chat-arrive {
+    from { transform: translateX(calc(100% + 24px)); opacity: 0; }
+    to { transform: translateX(0); opacity: 1; }
+  }
+  @keyframes chat-depart {
+    to { transform: translateX(calc(100% + 24px)); opacity: 0; }
+  }
 }

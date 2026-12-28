@@ -26,6 +26,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { Brand, Modal } from './components';
+import { getInstallSnapshot } from './install';
 import InstallPill from './InstallPill';
 
 const categories = [
@@ -421,7 +422,7 @@ export default function Landing({
   const [muted, setMuted] = useState(true);
   const [demoError, setDemoError] = useState(false);
   const selected = categories[tab];
-  const [installVisible, setInstallVisible] = useState(false);
+  const [installVisible, setInstallVisible] = useState(() => ['android', 'ios'].includes(getInstallSnapshot().manual || ''));
   useEffect(() => {
     let observer: IntersectionObserver | undefined;
 
