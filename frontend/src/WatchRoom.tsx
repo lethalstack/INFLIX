@@ -1,3 +1,5 @@
+import MessageReactions from './MessageReactions';
+import SwitchRoom from './SwitchRoom';
 import { QueueThumbnail, useQueueThumbnails } from './QueueThumbnail';
 import { ButtonLoading } from './Loading';
 import { Skeleton } from './Skeleton';
@@ -154,6 +156,7 @@ export default function WatchRoom({
   onAccountNameChange,
   onShare,
   onLeave,
+  onSwitch,
   notify,
 }: {
   entryNotice: string;
@@ -163,6 +166,7 @@ export default function WatchRoom({
   connected: boolean;
   onShare: () => void;
   onLeave: () => Promise<void>;
+  onSwitch: (code:string) => Promise<void>;
   notify: (message: string, kind?: 'success') => void;
   authUser: AccountUser | null;
   onAuth: (mode: 'login' | 'signup') => void;
@@ -468,9 +472,9 @@ export default function WatchRoom({
       noticeTimers.current.delete(id);
       setNotices(shown => shown.filter(n => n.id !== id));
     };
-    if (!swiped && id.startsWith('chat-') && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (!swiped && (id.startsWith('chat-') || id === 'call') && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
       setNotices(shown => shown.map(n => n.id === id ? { ...n, exiting: true } : n));
-      noticeTimers.current.set(id, setTimeout(remove, 200));
+      noticeTimers.current.set(id, setTimeout(remove, 320));
     } else remove();
   }, []);
   const [compactNotices, setCompactNotices] = useState(() => matchMedia('(max-width: 1023.98px)').matches);
@@ -480,7 +484,9 @@ export default function WatchRoom({
     layout.addEventListener('change', update);
     return () => layout.removeEventListener('change', update);
   }, []);
-  const arrivals = !compactNotices && <NoticeStack notices={roomNotices.filter(n => n.kind === 'join' || n.kind === 'leave' || n.kind === 'created')} dismiss={dismiss} />;
+  const withPhoto = (n: Notice) => n.kind === 'join'
+    ? {...n, avatarUrl: room.participants.find(p => p.id === n.memberId)?.avatarUrl} : n;
+  const arrivals = !compactNotices && <NoticeStack notices={roomNotices.map(withPhoto).filter(n => n.kind === 'join' || n.kind === 'leave' || n.kind === 'created')} dismiss={dismiss} />;
   const pushNotice = useCallback(
     (notice: Notice, ms: number) => {
       // Give incoming activity the creation pill's slot immediately.
@@ -548,7 +554,7 @@ export default function WatchRoom({
     for (const person of room.participants) {
       if (person.id === identity.id || previousMembers.current.has(person.id) || !person.online) continue;
       chime('join');
-      pushNotice({ id: 'join-' + person.id, kind: 'join', title: person.name, text: 'joined' }, 3800);
+      pushNotice({ id: 'join-' + person.id, kind: 'join', memberId: person.id, title: person.name, text: 'joined' }, 3800);
     }
     const next = new Map(room.participants.map(p => [p.id, p.name]));
     for (const [id, name] of previousMembers.current) {
@@ -1186,8 +1192,7 @@ useEffect(() => {
           >
             <UserPlus size={18} strokeWidth={1.75} />
           </button>
-          {isHost && (
-            <button
+          <button
               className="icon-button settings-button header-action"
               onClick={() => setModal('settings')}
               aria-label="Room settings"
@@ -1195,7 +1200,6 @@ useEffect(() => {
             >
               <Settings size={18} strokeWidth={1.75} />
             </button>
-          )}
           {/* Small screens group invites and room settings here. */}
           <div className="header-more">
             <button
@@ -1359,7 +1363,7 @@ useEffect(() => {
 
           overlay={
             <FullscreenChat
-              notices={roomNotices}
+              notices={roomNotices.map(withPhoto)}
               dismiss={dismiss}
               messages={visibleMessages}
               meId={identity.id}
@@ -1367,6 +1371,7 @@ useEffect(() => {
               onSend={sendText}
               failedIds={failedChatIds}
               onRetry={retryChat}
+              onMessageReaction={(id, emoji) => void action('chat:react', {code:room.code, id, emoji})}
               onReact={(emoji) => void action('reaction:send', { emoji })}
             />
           }
@@ -1489,7 +1494,11 @@ useEffect(() => {
                             </time>
                           </div>
                         )}
-                        <p>{message.text}</p>
+                        <p>{confirmedIds.has(message.id) ?
+                          <MessageReactions viewer={identity.id} reactions={message.reactions}
+                            onSelect={emoji => action('chat:react', {code:room.code, id:message.id, emoji})}>
+                            {message.text}
+                          </MessageReactions> : message.text}</p>
                         {failedChatIds.has(message.id) && (
                           <button
                             type="button"
@@ -1874,7 +1883,7 @@ useEffect(() => {
           )}
         </div>
       </nav>
-      {!fullscreen && <NoticeStack notices={compactNotices ? roomNotices : roomNotices.filter(n => n.kind !== 'join' && n.kind !== 'leave' && n.kind !== 'created')} dismiss={dismiss} />}
+      {!fullscreen && <NoticeStack notices={compactNotices ? roomNotices.map(withPhoto) : roomNotices.filter(n => n.kind !== 'join' && n.kind !== 'leave' && n.kind !== 'created')} dismiss={dismiss} />}
       {modal === 'media' && (
         <Modal
           title="What’s the mood tonight?"
@@ -2071,14 +2080,15 @@ useEffect(() => {
           )}
         </Modal>
       )}
-      {modal === 'settings' && isHost && (
+      {modal === 'settings' && (
         <Modal
-          title="Your room. Your rules."
+          title={isHost ? "Your room. Your rules." : "Room settings"}
           subtitle="Keep the good times comfortable for everyone."
           onClose={closeModal}
           className="settings-modal"
           showSymbol={false}
         >
+          {isHost && <>
           <div className="setting-row">
             <span>
               <strong>Everyone gets the remote</strong>
@@ -2126,10 +2136,12 @@ useEffect(() => {
               You’re the host. You can hand over hosting or remove a participant in the People tab.
             </p>
           </div>
-          <button className="button danger wide" onClick={() => setModal('close')}>
+          </>}
+          <SwitchRoom join={onSwitch}/>
+          {isHost && <button className="button danger wide" onClick={() => setModal('close')}>
             <LogOut size={17} />
             End room for everyone
-          </button>
+          </button>}
         </Modal>
       )}
       {(modal === 'leave' || modal === 'close') && (
@@ -2184,8 +2196,7 @@ useEffect(() => {
               <UserPlus size={17} strokeWidth={1.75} />
               Invite friends
             </button>
-            {isHost && (
-              <button
+            <button
                 role="menuitem"
                 onClick={() => {
                   closeMenu();
@@ -2195,7 +2206,6 @@ useEffect(() => {
                 <Settings size={17} strokeWidth={1.75} />
                 Room settings
               </button>
-            )}
           </div>,
           menuAnchor,
         )}

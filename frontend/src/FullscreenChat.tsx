@@ -1,3 +1,4 @@
+import MessageReactions from './MessageReactions';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { ChevronUp, MessageCircle, MessageCircleOff, Send } from 'lucide-react';
 import type { Message } from './types';
@@ -21,6 +22,7 @@ export default function FullscreenChat({
   failedIds,
   onRetry,
   onReact,
+  onMessageReaction,
   notices,
   dismiss,
 }: {
@@ -30,6 +32,7 @@ export default function FullscreenChat({
   onSend: (text: string) => boolean;
   failedIds: ReadonlySet<string>;
   onRetry: (id: string) => void;
+  onMessageReaction: (id:string, emoji:string|null) => void;
   onReact: (emoji: string) => void;
   notices: Notice[];
   dismiss: (id: string) => void;
@@ -122,7 +125,8 @@ export default function FullscreenChat({
                 ) : (
                   <p key={message.id} className={message.personId === meId ? 'own' : ''}>
                     {message.personId !== meId && <strong>{message.name}</strong>}
-                    {message.text}
+                    <MessageReactions viewer={meId} reactions={message.reactions}
+                      onSelect={emoji => onMessageReaction(message.id, emoji)}>{message.text}</MessageReactions>
                     {failedIds.has(message.id) && (
                       <button
                         type="button"

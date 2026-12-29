@@ -1,3 +1,4 @@
+import MessageReactions from '../MessageReactions';
 import UnreadBadge from './UnreadBadge';
 import type { WorldCache } from './WorldCache';
 import { ButtonLoading } from '../Loading';
@@ -23,7 +24,7 @@ import {
   Search,
   ImagePlus,
   Smile,
-  X,
+  ChevronDown,
 } from 'lucide-react';
 import './WorldSpace.css';
 
@@ -74,6 +75,7 @@ type Connection = {
   unread?: number;
 };
 type Message = {
+  reactions?: Record<string,string>;
   connection: string;
   id: string;
   sender: string;
@@ -349,7 +351,7 @@ export async function preloadWorld(account: string, section: string, cache: Worl
     /* The active page handles retries and errors. */
   }
 }
-export default function WorldSpace({ counts, account, section, room, description, cache, preview }: Props) {
+export default function WorldSpace({ counts, account, section, description, cache, preview }: Props) {
   const [data, setData] = useState<Snapshot | undefined>(() => cache.get(section));
   const [error, setError] = useState('');
   const [offline, setOffline] = useState('');
@@ -378,7 +380,7 @@ export default function WorldSpace({ counts, account, section, room, description
   const [clearing, clearDialog] = useState(false);
   const [scope, chooseScope] = useState('incoming');
   const [outbox, setOutbox] = useState<Message[]>([]);
-  const [options, setOptions] = useState<{kind: 'post' | 'user' | 'chat' | 'messages'; id: string}>();
+  const [options, setOptions] = useState<{kind: 'post' | 'user' | 'chat'; id: string}>();
   const [confirmation, ask] = useState<{ label: string; prompt: string; report?: boolean; run: (reason: string) => void }>();
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const draft = drafts[chat] || '';
@@ -631,7 +633,8 @@ export default function WorldSpace({ counts, account, section, room, description
       if (action === 'save' || action === 'close') cache.delete('My Posts');
       if (action === 'hide') cache.delete('Discovery');
       if (action === 'profile') cache.delete('My Profile');
-      if (action === 'remove' || action === 'accept') cache.delete('Connections');
+      if (action === 'clearChat') { page(0); setData(old => old && {...old, messages: []}); }
+      if (action === 'clearChat' || action === 'remove' || action === 'accept') cache.delete('Connections');
       if (action === 'interest' || action === 'clearRequests') cache.delete('Requests:sent');
       if (action === 'clearRequests') {
         cache.delete(section);
@@ -750,18 +753,10 @@ export default function WorldSpace({ counts, account, section, room, description
       <p>{search ? 'Try another movie or series.' : description}</p>
     </div>
   );
-  function invite(c: Connection) {
-    ask({
-      label: 'Share invite',
-      prompt: 'Share the invite link for room ' + room + ' in this private chat?',
-      run: () => act('send', c.id, { room }),
-    });
-  }
   const partner = [...(data?.connections ?? []), ...(inbox?.connections ?? [])].find(
     (c) => c.partner === profile,
   );
   const connectionId = who?.connectionId || partner?.id;
-  const incoming = data?.messages?.filter(m => m.connection === chat && m.sender !== account && m.expires_at > now) ?? [];
   const detailIcons = {
     languages: Languages,
     preferences: CalendarClock,
@@ -890,21 +885,10 @@ export default function WorldSpace({ counts, account, section, room, description
           ref={el => { if (el && !el.open) el.showModal(); }}
           onCancel={() => setOptions(undefined)} onKeyDown={e => e.stopPropagation()}>
           {options.kind === 'chat' ? <>
-            <button onClick={() => { setOptions(undefined); selectChat(''); }}>Back to connections</button>
-            {incoming.length > 0 && <button onClick={() => setOptions({kind:'messages', id:chat})}>Report message</button>}
-            {room && current && <button onClick={() => { setOptions(undefined); invite(current); }}>Share room invite</button>}
-          </> : options.kind === 'messages' ? <>
-            <p>Which message do you want to report?</p>
-            <div className="ws-message-picker">
-              {incoming.slice().reverse().map(m => (
-                <button key={m.id} onClick={() => choose({
-                  label: 'Report message', prompt: 'Report this message?', report: true,
-                  run: reason => act('report', m.id, {kind:'message', reason}),
-                })}>
-                  {m.body} {m.room} · {new Date(m.created_at).toLocaleTimeString()}
-                </button>
-              ))}
-            </div>
+            <button disabled={busy} onClick={() => {
+              setOptions(undefined);
+              void act('clearChat', options.id);
+            }}>Clear chat</button>
           </> : <button onClick={() => choose({
             label: 'Report ' + options.kind,
             prompt: 'Are you sure you want to report this ' + options.kind + '?',
@@ -932,7 +916,7 @@ export default function WorldSpace({ counts, account, section, room, description
       )}
       {confirmation && (
         <dialog
-          className="ws-confirm" data-danger={confirmation.label !== 'Share invite'}
+          className="ws-confirm" data-danger="true"
           ref={(el) => {
             if (el && !el.open) el.showModal();
           }}
@@ -1180,7 +1164,7 @@ export default function WorldSpace({ counts, account, section, room, description
                   </small>
                   {!mine && (
                     <button aria-label="Post options" onClick={() => setOptions({kind:'post', id:p.id})}>
-                      <X />
+                      <ChevronDown size={16} strokeWidth={1.7} />
                     </button>
                   )}
                 </div>
@@ -1463,6 +1447,8 @@ export default function WorldSpace({ counts, account, section, room, description
                               .filter((m) => m.connection === chat && m.expires_at > now)
                               .map((m) => (
                                 <div key={m.id} className={m.sender === account ? 'own' : ''}>
+                                  <MessageReactions viewer={account} reactions={m.reactions}
+                                    onSelect={emoji => act('react', m.connection, {messageId:m.id, emoji})}>
                                   {m.room ? (
                                     <a
                                       href={'/room/' + m.room}
@@ -1480,6 +1466,7 @@ export default function WorldSpace({ counts, account, section, room, description
                                       minute: '2-digit',
                                     })}
                                   </small>
+                                  </MessageReactions>
                                 </div>
                               ))}
                             <div ref={end} />

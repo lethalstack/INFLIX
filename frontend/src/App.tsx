@@ -1,11 +1,11 @@
 import { announceParty, chime, useAlerts } from './Alerts';
-import { forgetResume, saveResume } from './roomResume';
+import { forgetResume, readResume, saveResume } from './roomResume';
 import { ButtonLoading, Loading, ConnectionScreen } from './Loading';
 import { handleRoomBack, useRoomBack } from './useRoomBack';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { MessageCircle, ArrowLeft, ArrowRight, Check, Info, Copy, Link2, Users } from 'lucide-react';
 import { Modal } from './components';
-import { callState, getIdentity, rememberIdentity, request, socket } from './lib';
+import { callState, getIdentity, rememberIdentity, request, socket, switchMembership } from './lib';
 import {
   clearLocalFiles,
   isLocalAdditionPending,
@@ -400,6 +400,7 @@ export default function App() {
   const [roomName, setRoomName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [toastExiting, setToastExiting] = useState(false);
   const [toast, setToast] = useState<{ message: string; success: boolean; direct?: boolean } | null>(null);
   useRoomBack('app', !!authMode || !!dialog, () => {
     if (authMode) closeAuth();
@@ -416,6 +417,38 @@ export default function App() {
   }, [room?.code, connected, myPhoto, accountPhoto]);
   const activeCode = useRef('');
   const identityRef = useRef(identity);
+  const [lastRoom, setLastRoom] = useState<{name:string; code:string; identity:Identity; until:number}>();
+  useEffect(() => {
+    setLastRoom(undefined);
+    if (room || screen || !connected || location.pathname !== '/') return;
+    let saved;
+    try { saved = readResume(); } catch { return; }
+    if (!saved || (identity.name && identity.id !== saved.identity.id)) return;
+    let cancelled = false;
+    const check = async () => {
+      const result = await request<{available:boolean; name:string}>('room:resume-check', saved).catch(() => null);
+      if (!cancelled) setLastRoom(result?.available && saved.until > Date.now() ? {...saved, name:result.name} : undefined);
+    };
+    void check();
+    const timer = window.setTimeout(() => { cancelled = true; setLastRoom(undefined); }, saved.until - Date.now());
+    window.addEventListener('focus', check);
+    return () => { cancelled = true; clearTimeout(timer); window.removeEventListener('focus', check); };
+  }, [room?.code, screen, connected, identity]);
+
+  async function returnToRoom() {
+    if (!lastRoom || busy) return;
+    setBusy(true);
+    try {
+      const result = await request<{available:boolean}>('room:resume-check', lastRoom);
+      if (!result.available || Date.now() >= lastRoom.until) throw new Error('That room is no longer available.');
+      rememberIdentity(lastRoom.identity);
+      location.assign('/room/' + lastRoom.code);
+    } catch (error) {
+      setLastRoom(undefined);
+      notify((error as Error).message);
+      setBusy(false);
+    }
+  }
   // An installed app can be killed before the browser delivers pagehide.
   useEffect(() => {
     if (!isInstalledPWA || !room?.code || !connected) return;
@@ -432,6 +465,7 @@ export default function App() {
   const scrollMemo = useRef(0);
   const previousScreen = useRef(screen);
   const notify = useCallback((message: string, kind?: 'success' | 'direct') => {
+    setToastExiting(false);
     setToast({ message, success: kind === 'success', direct: kind === 'direct' });
   }, []);
   const [worldTarget, setWorldTarget] = useState<{section: string}>();
@@ -571,7 +605,8 @@ export default function App() {
       setVerifyingRoom(false);
     };
 
-    const background = () => {
+    const background = (event?: Event) => {
+      if (event?.type !== 'pagehide' && !isStandaloneApp() && !matchMedia('(pointer: coarse)').matches) return;
       if (activeCode.current) saveResume(activeCode.current, identityRef.current);
     };
     let probe = 0;
@@ -632,6 +667,11 @@ export default function App() {
       });
     };
     // Play, pause, and seek arrive on their own, without the rest of the room.
+    const reactions = ({code, id, reactions}: {code:string; id:string; reactions:Record<string,string>}) => {
+      setRoom(previous => previous?.code === code ? {
+        ...previous, messages: previous.messages.map(m => m.id === id ? {...m, reactions} : m),
+      } : previous);
+    };
     const played = ({ playback, currentId }: Pick<Room, 'playback' | 'currentId'>) =>
       setRoom((previous) =>
         previous &&
@@ -663,6 +703,7 @@ export default function App() {
     socket.on('connect', connect);
     socket.on('disconnect', disconnect);
     socket.on('room:state', state);
+    socket.on('chat:reactions', reactions);
     socket.on('playback:state', played);
     socket.on('room:ended', ended);
     document.addEventListener('visibilitychange', recover);
@@ -684,6 +725,7 @@ export default function App() {
       socket.off('connect', connect);
       socket.off('disconnect', disconnect);
       socket.off('room:state', state);
+    socket.off('chat:reactions', reactions);
       socket.off('playback:state', played);
       socket.off('room:ended', ended);
       socket.disconnect();
@@ -691,8 +733,10 @@ export default function App() {
   }, [notify]);
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(null), toast.direct ? 3600 : 4500);
-    return () => clearTimeout(timer);
+    const duration = toast.direct ? 3600 : 4500;
+    const exit = setTimeout(() => setToastExiting(true), duration - 320);
+    const timer = setTimeout(() => setToast(null), duration);
+    return () => { clearTimeout(exit); clearTimeout(timer); };
   }, [toast]);
   useEffect(() => {
     document.documentElement.dataset.theme = room ? 'dark' : 'light';
@@ -764,6 +808,18 @@ export default function App() {
       setBusy(false);
     }
   }
+  async function switchRoom(raw: string) {
+    const destination = raw.match(/^https?:\/\/[^/]+\/room\/([A-Z2-9]{6})(?:[/?#].*)?$/i)?.[1]?.toUpperCase() || raw.toUpperCase();
+    if (!/^[A-Z2-9]{6}$/.test(destination)) throw new Error('Enter a six-character room code or invite link.');
+    const source = activeCode.current;
+    if (destination === source) throw new Error('You’re already in this room.');
+    rememberIdentity(identityRef.current);
+    await switchMembership(destination, identityRef.current, () => activeCode.current === source);
+    activeCode.current = '';
+    forgetResume(identityRef.current.id);
+    location.replace('/room/' + destination);
+  }
+
   async function leave() {
     forgetResume(identityRef.current.id);
     activeCode.current = '';
@@ -877,6 +933,7 @@ export default function App() {
             connected={connected}
             onShare={() => setDialog('share')}
             onLeave={leave}
+            onSwitch={switchRoom}
             notify={notify}
             authUser={authUser}
             onAccountLogout={logoutAccount}
@@ -888,6 +945,9 @@ export default function App() {
           {/* The landing stays mounted underneath an entry page, so its scroll
               and state survive the round trip; it is only hidden, never gone. */}
           <div hidden={screen !== null}>
+            {lastRoom && !authMode && !worldTarget && <button type="button" className="return-room" disabled={busy} onClick={returnToRoom}>
+              ↩ Return to {lastRoom.name}
+            </button>}
             {isMobileLanding ? (
               isInstalledPWA ? (
                 <MobileHome
@@ -1006,8 +1066,14 @@ export default function App() {
         </Modal>
       )}
       {toast && (
-        <div className={toast.direct ? 'toast direct-notice' : 'toast'} role="status">
-          {toast.direct ? <MessageCircle size={15} /> : toast.success ? <Check size={18} /> : <Info className="toast-info" size={18} />}
+        <div data-exiting={toastExiting || undefined} className={toast.direct ? 'toast direct-notice' : 'toast'} role="status">
+          {toast.direct ? <MessageCircle size={15} /> : toast.success ? (
+            <svg className="toast-confirm" viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="1" y="1" width="22" height="22" rx="8" fill="#ed233f" />
+              <path d="M6.4 12.5 10 16.1Q10.4 16.5 10.8 16L17.9 7.8"
+                pathLength="1" fill="none" stroke="white" strokeWidth="2.6" strokeLinecap="round" />
+            </svg>
+          ) : <Info className="toast-info" size={18} />}
           <span>{toast.message}</span>
         </div>
       )}

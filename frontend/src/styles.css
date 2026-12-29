@@ -597,16 +597,14 @@ input[type='file']::file-selector-button {
   display: flex;
   align-items: center;
   gap: 10px;
-  background: linear-gradient(135deg, #1b1c20f5, #101115f5);
-  -webkit-backdrop-filter: blur(16px);
-  backdrop-filter: blur(16px);
-  color: var(--ink);
-  padding: 11px 18px;
-  border: 1px solid rgb(255 255 255 / 12%);
+  background: #1d1e24;
+  color: #f7f7fa;
+  padding: 10px 17px 10px 13px;
+  border: 0;
   border-radius: 999px;
-  box-shadow: 0 8px 26px #0005;
   font-size: 13px;
-  line-height: 1.6;
+  font-weight: 500;
+  line-height: 1.5;
 }
 .toast svg {
   color: var(--accent-soft);
@@ -2741,8 +2739,7 @@ body .toast.direct-notice {
   padding: 7px 14px;
   gap: 7px;
   border-radius: 999px;
-  border-color: #ffffff36;
-  background: linear-gradient(115deg,#30313bf5,#1a1b23fa);
+  background: #1d1e24;
   font-size: 12px;
   font-weight: 600;
   line-height: 1.35;
@@ -2767,4 +2764,41 @@ body .toast.direct-notice svg { color: #ff4864; }
     45% { opacity: .76; filter: brightness(1.35) blur(.5px); }
     to { opacity: 0; filter: brightness(1.6) blur(4px); }
   }
+}
+
+.return-room {
+  position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 60;
+  transform: translateX(-50%); max-width: 90vw; white-space: nowrap; text-overflow: ellipsis;
+  overflow: hidden; padding: 13px 20px; border-radius: 32px; font: inherit; font-size: 14px;
+  color: white; background: #21222a; border: 1px solid #ffffff25; box-shadow: 0 5px 20px #0006;
+}
+
+/* One passive shade for overlapping alerts. The controls underneath stay usable. */
+#root::after, .fs-overlay::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-modal) - 1);
+  pointer-events: none;
+  background: #000;
+  opacity: 0;
+}
+#root:has(> .toast:not([data-exiting]), .watch-app > .notice-stack > :is(.notice-chat, .notice-call, .notice-screen):not([data-exiting]))::after,
+.fs-overlay:has(:is(.notice-chat, .notice-call, .notice-screen):not([data-exiting]))::before {
+  opacity: .32;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #root::after, .fs-overlay::before { transition: opacity 320ms ease; }
+  #root > .toast { animation: crystal-in .22s ease-out both; }
+  #root > .toast[data-exiting] { animation: pill-dismiss .32s ease-in-out both; }
+  @keyframes pill-dismiss {
+    from { opacity: 1; translate: 0 0; }
+    to { opacity: 0; translate: 0 8px; }
+  }
+}
+
+#root > .toast .toast-confirm { flex: none; width: 19px; height: 19px; }
+@media (prefers-reduced-motion:no-preference) {
+  .toast-confirm path { stroke-dasharray: 1; animation: tick-in .3s .08s ease-out both; }
+  @keyframes tick-in { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 }

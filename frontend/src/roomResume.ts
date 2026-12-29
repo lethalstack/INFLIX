@@ -11,7 +11,7 @@ const mobile =
   matchMedia('(display-mode: standalone)').matches ||
   (navigator as Navigator & { standalone?: boolean }).standalone === true;
 
-function readResume() {
+export function readResume() {
   const saved = JSON.parse(localStorage.getItem(key) || 'null');
   if (!saved) return null;
   if (
@@ -37,7 +37,7 @@ export function forgetResume(id: string) {
 let expiryTimer: number | undefined;
 
 export function saveResume(code: string, identity: Identity) {
-  if (!mobile) return;
+
   try {
     const until = Date.now() + lifetime;
     localStorage.setItem(key, JSON.stringify({ code, identity, until }));

@@ -3,11 +3,11 @@ import { attachMediaRelay } from './mediaRelay.js';
 import { partyReceipt, queueRoom } from './push.js';
 import recovery from '../../shared/roomRecovery.json' with { type: 'json' };
 import { prepareTheme, themeInfo, themeImage } from './roomTheme.js';
-import { roomReaction } from './reaction.js';
+import { reactToMessage, roomReaction } from './reaction.js';
 import { prohibited } from './safety.js';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod/v3';
-import { deleteUploads, droppedUploads } from './uploads.js';
+import { deleteUploads, droppedUploads, sameSecret } from './uploads.js';
 import { cleanupAiRoom } from './ai/cleanup.js';
 
 // Only allow Google account photo hosts, never arbitrary remote images.
@@ -386,6 +386,14 @@ export function attachRooms(
       rooms.set(code, room);
       return { ...await join(room, input.identity), receipt: partyReceipt(data.account) };
     });
+    event('room:resume-check', async (data) => {
+      const {code, identity: user} = z.object({code: codeSchema, identity: identity}).parse(data);
+      const room = rooms.get(code);
+      const person = room?.people.get(user.id);
+      if (!room || room.closed || !person || person.online || !sameSecret(person.token, user.token))
+        return { available: false };
+      return { available: true, name: room.name };
+    });
     event('room:join', (data) => {
       const input = z.object({ code: codeSchema, identity, call: callSchema }).parse(data);
       const room = rooms.get(input.code);
@@ -522,6 +530,10 @@ export function attachRooms(
       broadcast(room);
       queueRoom(room.code, room.people.values(), message);
       return { message };
+    });
+    event('chat:react', async data => {
+      const value = reactToMessage(current(), socket.data.personId, data);
+      io.to(value.code).emit('chat:reactions', value);
     });
     event('reaction:send', (data) => {
       const room = current();

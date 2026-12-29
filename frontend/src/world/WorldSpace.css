@@ -655,13 +655,14 @@
   color: #aeb4c0;
   font-weight: 400;
 }
-.ws-top button[aria-label='Hide post'] {
+.ws .ws-top button[aria-label='Post options'] {
   border: none;
   background: none;
   color: #b9bec8;
 }
-.ws-top button[aria-label='Hide post']:hover {
-  color: white;
+.ws .ws-top button[aria-label='Post options']:hover {
+  background: transparent;
+  color: #b9bec8;
 }
 .ws-discovery .ws-tags {
   color: #d1d6df;
@@ -1336,6 +1337,3 @@ dialog.ws-clear .ws-scope button { padding-inline: 4px; min-height: 38px; }
   background: #24252e; color: inherit; font: inherit; border: 0;
 }
 .ws-identity > .ws-person { flex: 1; }
-
-.ws-message-picker { display: grid; gap: 8px; overflow-y: auto; max-height: 45dvh; }
-.ws-message-picker button { white-space: normal; overflow-wrap: anywhere; }

@@ -17,7 +17,7 @@ test('World private watch invitation across desktop and phone', async ({ browser
       args: [id, id + '@example.test', name],
     });
     const { token } = await createSession({ userId: id });
-    const page = await browser.newPage({ viewport: { width, height: 844 } });
+    const page = await browser.newPage({ hasTouch: width < 500, viewport: { width, height: 844 } });
     await page.context().addCookies([{ name: 'inflix_session', value: token, url: baseURL! }]);
     await page.goto('/');
     await page.getByRole('main').getByRole('button', { name: 'Let’s hang out', exact: true }).click();
@@ -184,13 +184,17 @@ test('World private watch invitation across desktop and phone', async ({ browser
   await expect(b.button('Back to conversations')).toHaveCount(0);
   await expect(b.button('Back to connections')).toBeHidden();
   await expect(b.page.locator('.ws-log button')).toHaveCount(0);
+  const bubble = b.page.locator('.ws-log .reactable-message').last();
+  await bubble.dispatchEvent('contextmenu');
+  await expect(b.page.getByText('Report this message?')).toHaveCount(0);
+  await bubble.tap();
+  await bubble.tap();
+  await b.page.getByRole('dialog').getByText('😂').click();
+  await expect(a.page.locator('.message-reaction-count')).toContainText('😂');
   await b.button('Chat options').click();
-  await b.button('Report message').click();
-  await b.page.locator('.ws-message-picker button').first().click();
-  await expect(b.page.getByLabel('Report reason')).toBeVisible();
+  await expect(b.page.getByRole('dialog').getByRole('button')).toHaveText(['Clear chat','Cancel']);
   await b.button('Cancel').click();
-  await a.button('Chat options').click();
-  await a.button('Back to connections').click();
+  await a.button('Connections').click();
   await expect(a.page.locator('.ws-chat-link .world-unread')).toHaveCount(0);
   await expect(a.page.locator('.ws-list')).toBeVisible();
   await a.page.getByText('Sam', { exact: true }).click();
@@ -219,11 +223,9 @@ test('World private watch invitation across desktop and phone', async ({ browser
   }
   await a.button('Close profile').click();
   await a.button('Chat options').click();
-  await a.button('Share room invite').click();
-  await a.button('Share invite').click();
-  await expect(b.page.locator('.ws-log a')).toHaveAttribute('href', new URL(a.page.url()).pathname, {
-    timeout: 2000,
-  });
+  await a.button('Clear chat').click();
+  await expect(a.page.locator('.ws-log .reactable-message')).toHaveCount(0);
+  await expect(b.page.locator('.ws-log')).toContainText('Great, see you at 9!');
   await a.page.screenshot({ path: test.info().outputPath('desktop.png') });
   await a.button('Connections').click();
   await expect(a.button('Remove')).toHaveCount(0);

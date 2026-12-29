@@ -859,7 +859,7 @@ test('room code notification clears the playback timeline', async ({ page }) => 
   await page.locator('.room-code').click();
   const toast = page.locator('.toast');
   await expect(toast).toHaveText('Room code copied.');
-  await expect(toast.locator('.lucide-check')).toBeVisible();
+  await expect(toast.locator('.toast-confirm')).toBeVisible();
   const seek = page.getByRole('slider', { name: 'Seek for everyone' });
   expect(await toast.evaluate(el => el.getBoundingClientRect().bottom))
     .toBeLessThan(await seek.evaluate(el => el.getBoundingClientRect().top));
@@ -896,7 +896,7 @@ test('cancelling screen capture shows an informational notice', async ({ page })
   await page.getByRole('button', { name: 'Share screen', exact: true }).click();
   await expect(page.locator('.toast')).toContainText('cancelled');
   await expect(page.locator('.toast .toast-info')).toBeVisible();
-  await expect(page.locator('.toast .lucide-check')).toHaveCount(0);
+  await expect(page.locator('.toast .toast-confirm')).toHaveCount(0);
 });
 
 
@@ -2318,8 +2318,8 @@ test('mobile widths keep install, room controls, join notice and both media sour
   const guest = await browser.newPage();
   await resize(1440);
   await joinRoom(guest, url, 'Light');
-  await expect(page.locator('.notice-join')).toHaveText('Light joined');
-  await expect(page.locator('.notice-join svg')).toHaveCSS('color', 'rgb(255, 41, 72)');
+  await expect(page.locator('.notice-join')).toContainText('Light joined');
+  await expect(page.locator('.notice-join .notice-member')).toHaveText('L');
   await page.locator('.notice-join').evaluate(async el => { await Promise.all(el.getAnimations().filter(a => a.effect?.getTiming().delay === 0).map(a => a.finished)); });
   const inset = await page.locator('.notice-join').evaluate(el => {
     const pill = el.getBoundingClientRect();
@@ -2362,7 +2362,7 @@ test('touch phone panels and unread badge fit across rotation and breakpoints', 
     await expect(badge).toHaveCSS('width', '16px');
     const join = phone.locator('.notice-join');
     await expect(join).toBeVisible();
-    await expect(join.locator('svg')).toHaveCSS('color', 'rgb(255, 41, 72)');
+    await expect(join.locator('.notice-member')).toBeVisible();
     await expect(phone.locator('.player-shell .notice-join')).toHaveCount(0);
     await phone.screenshot({ path: test.info().outputPath('join.png'), animations: 'disabled' });
     const popup = phone.locator('.notice-chat');

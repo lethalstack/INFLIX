@@ -195,11 +195,14 @@ test('Redis shares room state and Socket.IO events across independent servers', 
       1,
     );
 
+    const reaction = next(guest, 'chat:reactions');
+    assert.equal((await emit(host,'chat:react',{code:created.room.code,id:messageId,emoji:'😭'})).ok,true);
+    assert.deepEqual((await reaction).reactions,{[hostIdentity.id]:'😭'});
     const retryState = next(guest, 'room:state');
     const retry = await emit(host, 'chat:send', payload);
 
     assert.equal(retry.ok, true, retry.error);
-    assert.deepEqual(retry.message, first.message);
+    assert.deepEqual(retry.message, {...first.message, reactions:{[hostIdentity.id]:"😭"}});
 
     assert.equal(
       (await retryState).messages.filter(m => m.id === messageId).length,

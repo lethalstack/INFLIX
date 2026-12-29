@@ -1,0 +1,78 @@
+.reactable-message {
+  touch-action: manipulation;
+  display: block;
+  overflow-wrap: anywhere;
+}
+.message-reaction-picker[open] {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  transform: translateX(-50%);
+  padding: 5px;
+  display: flex;
+  width: min(288px, calc(100vw - 16px));
+  max-width: none;
+  background: #202129;
+  border: 1px solid #ffffff20;
+  border-radius: 40px;
+  box-shadow: 0 8px 22px #0005;
+}
+.message-reaction-picker::backdrop {
+  background: transparent;
+}
+.message-reaction-picker button {
+  flex: 1;
+  padding: 0;
+  background: transparent;
+  border-radius: 50%;
+  height: 42px;
+  border: 0;
+  font-size: 22px;
+  cursor: pointer;
+}
+.message-reaction-picker button:is(:hover, [aria-pressed='true']) {
+  background: #ffffff20;
+}
+.fs-messages button.message-reaction-count,
+.ws-log button.message-reaction-count,
+.chat-message button.message-reaction-count {
+  display: flex;
+  gap: 5px;
+  margin: 4px 0 0;
+  font: 12px/1.5 sans-serif;
+  border-radius: 16px;
+  background: #ffffff15;
+  color: white;
+  border: 0;
+  padding: 2px 7px;
+  cursor: pointer;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .message-reaction-picker[open],
+  button.message-reaction-count {
+    animation: reaction-in 0.16s ease-out;
+  }
+  @keyframes reaction-in {
+    from {
+      opacity: 0;
+      scale: 0.92;
+    }
+  }
+}
+
+.fs-messages .reactable-message {
+  display: inline;
+}
+
+/* Include the rounded edges in the double-tap target. */
+.ws-log .reactable-message,
+.chat-message.own p .reactable-message {
+  margin: -8px -13px;
+  padding: 8px 13px;
+}
+@media (pointer: coarse) {
+  .reactable-message {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+}

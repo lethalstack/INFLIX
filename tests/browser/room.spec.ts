@@ -125,7 +125,7 @@ test('the owner keeps the room, permissions, and the call through a real hosting
 
   // The owner is still the owner, on both screens.
   await expect(host.page.getByRole('button', { name: 'Room settings' })).toBeVisible();
-  await expect(guest.page.getByRole('button', { name: 'Room settings' })).toHaveCount(0);
+  await expect(guest.page.getByRole('button', { name: 'Room settings' })).toBeVisible();
   for (const p of [host.page, guest.page]) {
     await p.locator('.room-dock').getByRole('button', { name: /People/ }).click();
     await expect(p.locator('.participant-row').filter({ hasText: 'Asha' })).toContainText(
@@ -1300,4 +1300,48 @@ test('ten people start a local movie together without individual play clicks', a
     const times = samples.map(s => s.at);
     expect(Math.max(...times) - Math.min(...times)).toBeLessThan(1);
   } finally { await Promise.all(guests.map(p => p.close())); }
+});
+
+test('message picker, room switching and return after closing a tab', async ({page, context}) => {
+  await enter(page, 'Asha');
+  const other = await context.newPage();
+  await enter(other, 'Bina');
+  const original = page.url();
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {value:{writeText: async () => {}}}));
+  await page.locator('.room-code').click();
+  await expect(page.locator('.toast')).toBeVisible();
+  await expect(page.locator('.toast-confirm')).toBeVisible();
+  await expect(page.locator('.toast')).toHaveCSS('backdrop-filter', 'none');
+  await page.locator('.toast').screenshot({path:test.info().outputPath('success.png')});
+  const dim = () => page.locator('#root').evaluate(el => getComputedStyle(el,'::after').opacity);
+  await expect.poll(dim).toBe('0.32');
+  await expect.poll(dim).toBe('0');
+  const settings = page.getByRole('button',{name:'Room settings',exact:true});
+  await settings.click();
+  await page.getByRole('button',{name:'Switch room'}).click();
+  await page.getByLabel('Switch room').fill('AAAAAA');
+  await expect(page.getByLabel('Switch room')).toHaveCSS('box-shadow', 'none');
+  await page.getByRole('button',{name:'Join',exact:true}).click();
+  await expect(page.locator('.switch-room small')).toContainText(/not be found|not found/i);
+  await expect(page).toHaveURL(original);
+  await page.getByLabel('Switch room').fill(other.url());
+  await page.getByRole('button',{name:'Join',exact:true}).click();
+  await expect(page).toHaveURL(other.url());
+  await expect(other.locator('.notice-member')).toBeVisible();
+  await settings.click();
+  await expect(page.getByRole('button',{name:'Switch room'})).toBeVisible();
+  await expect(page.getByText('End room for everyone')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  for(const p of [page, other]) await p.locator('.room-dock').getByText('Chat').click();
+  await page.getByLabel('Message your room').fill('Popcorn ready?');
+  await page.getByRole('button',{name:'Send message',exact:true}).click();
+  await other.getByText('Popcorn ready?', {exact:true}).first().dblclick();
+  await other.getByRole('dialog',{name:'React to message'}).getByText('😂').click();
+  await expect(page.locator('.message-reaction-count')).toContainText('😂');
+  await page.close();
+  const home = await context.newPage();
+  await home.goto('/');
+  await home.getByRole('button',{name:/Return to The Afterhours/}).click();
+  await expect(home).toHaveURL(other.url());
+  await expect(home.locator('.room-dock')).toBeVisible();
 });

@@ -5,18 +5,40 @@ import type { Identity, Media } from './types';
 const socketPath = import.meta.env.VITE_SOCKET_PATH || '/socket.io';
 const socketOrigin = import.meta.env.VITE_SOCKET_ORIGIN || undefined;
 
-export const socket = io(socketOrigin, {
-  path: socketPath,
-  transports:
-    socketPath === '/api/socket' ||
-    import.meta.env.VITE_TEST_WEBSOCKET_ONLY === true
-      ? ['websocket']
-      : undefined,
-  autoConnect: false,
-  reconnection: true,
-  reconnectionDelay: 500,
-  reconnectionDelayMax: 4000,
-});
+function roomSocket(temporary = false) {
+  return io(socketOrigin, {
+    forceNew: temporary,
+    path: socketPath,
+    transports:
+      socketPath === '/api/socket' ||
+      import.meta.env.VITE_TEST_WEBSOCKET_ONLY === true
+        ? ['websocket']
+        : undefined,
+    autoConnect: false,
+    reconnection: !temporary,
+    reconnectionDelay: 500,
+    reconnectionDelayMax: 4000,
+  });
+}
+export const socket = roomSocket();
+
+// Admit the new connection before releasing the old one. The destination
+// retains this identity across the navigation, just like a normal reload.
+export async function switchMembership(code: string, identity: Identity, stillHere: () => boolean) {
+  const next = roomSocket(true);
+  try {
+    next.connect();
+    const result = await next.timeout(10000).emitWithAck('room:join', {code, identity});
+    if (!result.ok) throw new Error(result.error);
+    if (!stillHere()) {
+      next.emit('room:leave', {});
+      throw new Error('Your room changed. Try again.');
+    }
+    await request('room:leave', {}, 4000).catch(() => socket.disconnect());
+  } finally {
+    next.disconnect();
+  }
+}
 
 export const callState = {
   inCall: false,

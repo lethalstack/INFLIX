@@ -477,11 +477,8 @@
 .watch-app .notice-call {
   padding: 5px 9px 5px 14px;
   border-radius: 999px;
-  border-color: rgb(255 255 255 / 12%);
-  background: linear-gradient(120deg, rgb(47 50 60 / 78%), rgb(22 24 31 / 82%));
-  backdrop-filter: blur(20px) saturate(140%);
-  -webkit-backdrop-filter: blur(20px) saturate(140%);
-  box-shadow: inset 0 1px rgb(255 255 255 / 5%), 0 5px 18px rgb(0 0 0 / 18%);
+  border: none;
+  background: #1d1e24;
 }
 .watch-app .notice-call .notice-text span {
   display: none;
@@ -526,12 +523,8 @@
 /* Confirmations ("Added to your shared queue") float above the dock, never over it. */
 .watch-app ~ .toast {
   bottom: calc(156px + env(safe-area-inset-bottom, 0px));
-  padding: 7px 15px;
-  gap: 7px;
-  background: rgb(19 20 25 / 94%);
-  border: 1px solid rgb(255 255 255 / 12%);
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
+  padding: 10px 17px 10px 13px;
+  gap: 9px;
   pointer-events: none;
   border-radius: 999px;
   box-shadow: none;
@@ -540,9 +533,6 @@
 .watch-app ~ .toast svg {
   width: 16px;
   height: 16px;
-}
-.watch-app ~ .toast .lucide-check {
-  color: var(--success);
 }
 
 /* 5. PLAYER -------------------------------------------------------------- */
@@ -3851,9 +3841,8 @@ html body .account-dialog input:-webkit-autofill:focus {
   max-width: 100%;
   padding: 8px 14px;
   border-radius: 99px;
-  background: rgb(19 20 25 / 90%);
-  backdrop-filter: blur(12px);
-  border: 1px solid #ffffff1f;
+  background: #1d1e24;
+  border: 0;
   font-size: 12px;
   color: #c8c9d0;
   pointer-events: none;
@@ -3899,16 +3888,16 @@ html body .account-dialog input:-webkit-autofill:focus {
 }
 
 .watch-app .notice-chat .notice-icon { color: var(--rm-red); }
-.watch-app .notice-chat[data-exiting] { pointer-events: none; }
+.watch-app :is(.notice-chat,.notice-call)[data-exiting] { pointer-events: none; }
 @media (prefers-reduced-motion: no-preference) {
   .watch-app .notice-chat { animation: chat-arrive var(--t-base) var(--ease); }
-  .watch-app .notice-chat[data-exiting] { animation: chat-depart .2s ease-in forwards; }
+  .watch-app :is(.notice-chat,.notice-call)[data-exiting] { animation: chat-depart .32s ease-in-out forwards; }
   @keyframes chat-arrive {
     from { transform: translateX(calc(100% + 24px)); opacity: 0; }
     to { transform: translateX(0); opacity: 1; }
   }
   @keyframes chat-depart {
-    to { transform: translateX(calc(100% + 24px)); opacity: 0; }
+    to { transform: translateX(14px); opacity: 0; }
   }
 }
 
@@ -3923,4 +3912,31 @@ html body .account-dialog input:-webkit-autofill:focus {
   top: -7px;
   right: -6px;
   white-space: nowrap;
+}
+
+.switch-room { margin: 12px 0; }
+button.switch-room { background: #ffffff0d; color: inherit; }
+form.switch-room > div { display: flex; gap: 8px; margin: 10px 0; }
+.switch-room input {
+  flex: 1; min-width: 0; padding: 0 14px; background: #ffffff0d; color: inherit;
+  border: 1px solid #ffffff21; border-radius: 24px; font-size: 16px;
+}
+form.switch-room input:focus {
+  outline: none;
+  border-color: #ffffff52;
+  box-shadow: none;
+  background: #ffffff14;
+}
+.switch-room small { color: #bfc0ca; }
+.notice-member {
+  flex: none; display: grid; place-items: center; width: 24px; height: 24px;
+  background: #433043; border-radius: 50%; overflow: hidden; color: white; font-size: 10px;
+}
+.notice-member img { width: 100%; height: 100%; object-fit: cover; }
+@media (prefers-reduced-motion:no-preference) {
+  .watch-app .notice.notice-join[data-arrival=true] { animation: member-arrival .28s ease-out, crystal-out .35s ease-in 3.45s forwards; }
+  @keyframes member-arrival {
+    from { opacity: 0; translate: 10px 0; }
+    to { opacity: 1; translate: 0 0; }
+  }
 }

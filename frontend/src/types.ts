@@ -21,6 +21,7 @@ export type Media = {
   adult?: boolean;
 };
 export type Message = {
+  reactions?: Record<string,string>;
   id: string;
   name: string;
   text: string;

@@ -1,3 +1,4 @@
+import messageEmojis from '../../../shared/messageReactions.json' with { type: 'json' };
 import { prohibited } from '../safety.js';
 import { queueWorld, queueOnline, queueParty } from '../push.js';
 import { validPoster } from './posters.js';
@@ -293,6 +294,28 @@ export async function worldAction(user, input, clock = Date.now) {
         result.audience = marked.rowsAffected ? { users: [user], sections: ['Connections'] } : undefined;
         break;
       }
+      case 'clearChat': {
+        await member();
+        await run(`INSERT OR IGNORE INTO world_message_hidden(user,message)
+          SELECT ?,id FROM world_messages WHERE connection=? AND expires_at>?`, user,id,now);
+        await run(`INSERT OR IGNORE INTO world_reads(message)
+          SELECT id FROM world_messages WHERE connection=? AND sender<>? AND expires_at>?`, id,user,now);
+        result.audience = {users:[user], sections:['Connections']};
+        break;
+      }
+      case 'react': {
+        await member();
+        requireValue(typeof input.messageId === 'string' && (input.emoji === null || messageEmojis.includes(input.emoji)));
+        const row = await one('SELECT reactions FROM world_messages WHERE id=? AND connection=? AND expires_at>? AND NOT EXISTS (SELECT 1 FROM world_message_hidden WHERE message=world_messages.id AND user=?)',
+          input.messageId, id, now, user);
+        requireValue(row, 'This message is no longer available.');
+        const reactions = JSON.parse(row.reactions);
+        if (input.emoji === null) delete reactions[user];
+        else reactions[user] = input.emoji;
+        await changed('UPDATE world_messages SET reactions=? WHERE id=? AND connection=?',
+          JSON.stringify(reactions), input.messageId, id);
+        break;
+      }
       case 'send': {
         await member();
         if (input.nonce !== undefined)
@@ -301,7 +324,7 @@ export async function worldAction(user, input, clock = Date.now) {
         requireValue(!room || (typeof room === 'string' && /^[A-Z0-9]{6}$/.test(room)));
         const messageId = input.nonce ? user + ':' + input.nonce : randomUUID();
         await run(
-          'INSERT INTO world_messages VALUES(?,?,?,?,?,?,?)',
+          'INSERT INTO world_messages(id,connection,sender,body,room,created_at,expires_at) VALUES(?,?,?,?,?,?,?)',
           messageId,
           id,
           user,
@@ -371,6 +394,7 @@ export async function worldAction(user, input, clock = Date.now) {
                 AND NOT EXISTS(SELECT 1 FROM world_reads WHERE message=incoming.id)) AS unread
              FROM world_connections c LEFT JOIN world_messages m ON m.id=(
                SELECT id FROM world_messages WHERE connection=c.id AND expires_at>?
+               AND NOT EXISTS (SELECT 1 FROM world_message_hidden WHERE message=world_messages.id AND user=?)
                ORDER BY created_at DESC,rowid DESC LIMIT 1)
              WHERE c.active=1 AND ? IN(c.a,c.b) AND (length(?)=0 OR c.id=?)
              ORDER BY activity DESC,c.rowid DESC LIMIT 13 OFFSET ?`,
@@ -378,6 +402,7 @@ export async function worldAction(user, input, clock = Date.now) {
             user,
             now,
             now,
+            user,
             user,
             id,
             id,
@@ -389,13 +414,14 @@ export async function worldAction(user, input, clock = Date.now) {
           if (id && result.connections.some((c) => c.id === id)) {
             await member();
             result.messages = await rows(
-              'SELECT * FROM world_messages WHERE connection=? AND expires_at>? ORDER BY created_at DESC,rowid DESC LIMIT 101 OFFSET ?',
+              'SELECT * FROM world_messages WHERE connection=? AND expires_at>? AND NOT EXISTS (SELECT 1 FROM world_message_hidden WHERE message=world_messages.id AND user=?) ORDER BY created_at DESC,rowid DESC LIMIT 101 OFFSET ?',
               id,
               now,
+              user,
               offset,
             );
             result.more = result.messages.length > 100;
-            result.messages = result.messages.slice(0, 100).reverse();
+            result.messages = result.messages.slice(0, 100).reverse().map(m => ({...m, reactions: JSON.parse(m.reactions)}));
           }
         } else requireValue(section === 'My Profile');
         result.people = {};

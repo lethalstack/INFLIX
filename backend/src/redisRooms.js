@@ -3,7 +3,7 @@ import { attachMediaRelay } from './mediaRelay.js';
 import { partyReceipt, queueRoom } from './push.js';
 import recovery from '../../shared/roomRecovery.json' with { type: 'json' };
 import { prepareTheme, themeInfo, themeImage } from './roomTheme.js';
-import { roomReaction } from './reaction.js';
+import { reactToMessage, roomReaction } from './reaction.js';
 
 import { randomBytes, randomUUID } from 'node:crypto';
 import Redis from 'ioredis';
@@ -470,6 +470,14 @@ export async function attachRedisRooms(
       broadcast(room);
       return { room: snapshot(room, true), receipt: partyReceipt(data.account) };
     });
+    event('room:resume-check', async (data) => {
+      const {code, identity: user} = z.object({code: codeSchema, identity: identitySchema}).parse(data);
+      const room = await read(code);
+      const person = room?.people[user.id];
+      if (!room || room.closed || !person || person.online || !sameSecret(person.token, user.token))
+        return { available: false };
+      return { available: true, name: room.name };
+    });
     event('room:join', async (data) => {
       const input = z
         .object({ code: codeSchema, identity: identitySchema, call: callSchema })
@@ -696,6 +704,10 @@ export async function attachRedisRooms(
 
       if (value.fresh) queueRoom(room.code, Object.values(room.people), value.message);
       return { message: value.message };
+    });
+    event('chat:react', async data => {
+      const { value } = await change(room => reactToMessage(room, socket.data.personId, data), {broadcastState:false});
+      io.to(value.code).emit('chat:reactions', value);
     });
     event('reaction:send', async (data) => {
       const room = await current();

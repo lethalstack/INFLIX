@@ -137,6 +137,9 @@ test('locking blocks new guests while a known session can reconnect', async () =
   original.socket.disconnect();
   await wait(20);
   const restored = await client();
+  const check = {code:room.code,identity:original.identity};
+  assert.equal((await emit(restored,'room:resume-check',check)).available,true);
+  assert.equal((await emit(restored,'room:resume-check',{...check,identity:user('Unknown')})).available,false);
   const joined = await emit(restored, 'room:join', {
     code: room.code,
     identity: original.identity,
@@ -171,6 +174,14 @@ test('chat messages and reactions arrive only inside the same room', async () =>
   const data = await event;
   assert.equal(data.messages.at(-1).text, 'Wait for this scene! 🍿');
   assert.equal(data.messages.at(-1).name, 'Advitiya');
+  const payload = {code:room.code,id:data.messages.at(-1).id,emoji:'😂'};
+  assert.equal((await emit(outsider,'chat:react',payload)).ok,false);
+  assert.equal((await emit(host,'chat:react',{...payload,emoji:'invalid'})).ok,false);
+  for (const emoji of ['😂','❤️',null]) {
+    const update = nextEvent(socket,'chat:reactions');
+    assert.equal((await emit(host,'chat:react',{...payload,emoji})).ok,true);
+    assert.deepEqual(Object.values((await update).reactions),emoji ? [emoji] : []);
+  }
   for (const emoji of emojis) {
     const reaction = nextEvent(socket, 'reaction');
     assert.equal((await emit(host, 'reaction:send', { emoji })).ok, true);
