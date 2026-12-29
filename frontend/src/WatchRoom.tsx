@@ -484,9 +484,7 @@ export default function WatchRoom({
     layout.addEventListener('change', update);
     return () => layout.removeEventListener('change', update);
   }, []);
-  const withPhoto = (n: Notice) => n.kind === 'join'
-    ? {...n, avatarUrl: room.participants.find(p => p.id === n.memberId)?.avatarUrl} : n;
-  const arrivals = !compactNotices && <NoticeStack notices={roomNotices.map(withPhoto).filter(n => n.kind === 'join' || n.kind === 'leave' || n.kind === 'created')} dismiss={dismiss} />;
+  const arrivals = !compactNotices && <NoticeStack notices={roomNotices.filter(n => n.kind === 'join' || n.kind === 'leave' || n.kind === 'created')} dismiss={dismiss} />;
   const pushNotice = useCallback(
     (notice: Notice, ms: number) => {
       // Give incoming activity the creation pill's slot immediately.
@@ -554,7 +552,7 @@ export default function WatchRoom({
     for (const person of room.participants) {
       if (person.id === identity.id || previousMembers.current.has(person.id) || !person.online) continue;
       chime('join');
-      pushNotice({ id: 'join-' + person.id, kind: 'join', memberId: person.id, title: person.name, text: 'joined' }, 3800);
+      pushNotice({ id: 'join-' + person.id, kind: 'join', title: person.name, text: 'joined' }, 3800);
     }
     const next = new Map(room.participants.map(p => [p.id, p.name]));
     for (const [id, name] of previousMembers.current) {
@@ -1363,7 +1361,7 @@ useEffect(() => {
 
           overlay={
             <FullscreenChat
-              notices={roomNotices.map(withPhoto)}
+              notices={roomNotices}
               dismiss={dismiss}
               messages={visibleMessages}
               meId={identity.id}
@@ -1883,7 +1881,7 @@ useEffect(() => {
           )}
         </div>
       </nav>
-      {!fullscreen && <NoticeStack notices={compactNotices ? roomNotices.map(withPhoto) : roomNotices.filter(n => n.kind !== 'join' && n.kind !== 'leave' && n.kind !== 'created')} dismiss={dismiss} />}
+      {!fullscreen && <NoticeStack notices={compactNotices ? roomNotices : roomNotices.filter(n => n.kind !== 'join' && n.kind !== 'leave' && n.kind !== 'created')} dismiss={dismiss} />}
       {modal === 'media' && (
         <Modal
           title="What’s the mood tonight?"

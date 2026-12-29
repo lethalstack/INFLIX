@@ -2319,7 +2319,7 @@ test('mobile widths keep install, room controls, join notice and both media sour
   await resize(1440);
   await joinRoom(guest, url, 'Light');
   await expect(page.locator('.notice-join')).toContainText('Light joined');
-  await expect(page.locator('.notice-join .notice-member')).toHaveText('L');
+  await expect(page.locator('.notice-join img')).toHaveCount(0);
   await page.locator('.notice-join').evaluate(async el => { await Promise.all(el.getAnimations().filter(a => a.effect?.getTiming().delay === 0).map(a => a.finished)); });
   const inset = await page.locator('.notice-join').evaluate(el => {
     const pill = el.getBoundingClientRect();
@@ -2362,10 +2362,12 @@ test('touch phone panels and unread badge fit across rotation and breakpoints', 
     await expect(badge).toHaveCSS('width', '16px');
     const join = phone.locator('.notice-join');
     await expect(join).toBeVisible();
-    await expect(join.locator('.notice-member')).toBeVisible();
+    await expect(join.locator('svg')).toBeVisible();
     await expect(phone.locator('.player-shell .notice-join')).toHaveCount(0);
     await phone.screenshot({ path: test.info().outputPath('join.png'), animations: 'disabled' });
     const popup = phone.locator('.notice-chat');
+    await expect(popup).toBeVisible();
+    await expect.poll(() => phone.locator('#root').evaluate(el => getComputedStyle(el, '::after').opacity)).toBe('0');
     await expect(popup.locator('.notice-icon svg')).toHaveCSS('color', 'rgb(255, 41, 72)');
     await expect(popup).toHaveCSS('animation-name', 'chat-arrive');
     const box = (await popup.boundingBox())!;

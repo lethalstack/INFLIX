@@ -1,3 +1,4 @@
+import {presence,enabled} from '../admin/metrics.js';
 import { getAuthDb } from '../database/db.js';
 import {
   validateDisplayName,
@@ -27,6 +28,7 @@ import { loginWithGoogle } from './services/google.js';
 
 const RATE_LIMITS = {
   'display-name': { limit: 10, windowSeconds: 900 },
+  presence: { limit: 100, windowSeconds: 60 },
   signup: { limit: 10, windowSeconds: 3600 },
   verify: { limit: 20, windowSeconds: 900 },
   resend: { limit: 10, windowSeconds: 3600 },
@@ -173,6 +175,7 @@ export async function authHandler(req, res) {
 
     const allowedMethods = {
     'display-name': 'POST',
+    presence: 'POST',
     signup: 'POST',
     verify: 'POST',
     resend: 'POST',
@@ -206,6 +209,12 @@ export async function authHandler(req, res) {
       ? req.body
       : {};
 
+    if (action === 'presence') {
+      if (!enabled()) return res.status(204).end();
+      const session = await getSession(getSessionToken(req));
+      if (session) await presence(session.user.id, body);
+      return res.status(204).end();
+    }
     if (action === 'delete-account') {
       const {erase,drainDeletionWork}=await import('./delete.js');
       const session=await getSession(getSessionToken(req));

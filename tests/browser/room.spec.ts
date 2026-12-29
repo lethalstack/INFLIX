@@ -1327,7 +1327,7 @@ test('message picker, room switching and return after closing a tab', async ({pa
   await page.getByLabel('Switch room').fill(other.url());
   await page.getByRole('button',{name:'Join',exact:true}).click();
   await expect(page).toHaveURL(other.url());
-  await expect(other.locator('.notice-member')).toBeVisible();
+  await expect(other.locator('.notice-join')).toBeVisible();
   await settings.click();
   await expect(page.getByRole('button',{name:'Switch room'})).toBeVisible();
   await expect(page.getByText('End room for everyone')).toHaveCount(0);

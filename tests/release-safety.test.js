@@ -133,6 +133,14 @@ test('World terms, content restrictions, user and message reporting, bilateral b
   assert.equal((await feed('e')).posts.length, 1);
   await assert.rejects(act('c', 'send', pair, { body: 'hi' }));
   await assert.rejects(act('d', 'interest', id));
+  const blocked = async user => (await act(user, 'view', '', {section:'My Profile'})).blocked.map(x => x.id);
+  assert.deepEqual(await blocked('d'), ['c']);
+  assert.deepEqual(await blocked('e'), []);
+  await assert.rejects(act('e', 'unblock', 'c'));
+  await act('d', 'unblock', 'c');
+  assert.deepEqual(await blocked('d'), []);
+  assert.equal((await feed('d')).posts.length, 1);
+  await assert.rejects(act('c', 'send', pair, {body:'hi'}));
 });
 
 import { moderate } from '../backend/src/world/moderation.js';

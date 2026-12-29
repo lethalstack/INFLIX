@@ -1337,3 +1337,8 @@ dialog.ws-clear .ws-scope button { padding-inline: 4px; min-height: 38px; }
   background: #24252e; color: inherit; font: inherit; border: 0;
 }
 .ws-identity > .ws-person { flex: 1; }
+
+.ws-blocked { margin-top: 16px; padding: 14px 18px; background: #191c23; border-radius: 20px; }
+.ws-blocked summary { cursor: pointer; color: #c4c7d0; }
+.ws-blocked > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; }
+.ws-blocked span { overflow-wrap: anywhere; }

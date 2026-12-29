@@ -33,19 +33,39 @@
 .message-reaction-picker button:is(:hover, [aria-pressed='true']) {
   background: #ffffff20;
 }
+.ws-log > div:has(> .message-reaction-count),
+.fs-messages p:has(> .message-reaction-count),
+.chat-message p:has(> .message-reaction-count) {
+  position: relative;
+  margin-bottom: 15px;
+}
 .fs-messages button.message-reaction-count,
 .ws-log button.message-reaction-count,
 .chat-message button.message-reaction-count {
   display: flex;
   gap: 5px;
-  margin: 4px 0 0;
+  position: absolute;
+  bottom: -14px;
+  left: 5px;
+  align-items: center;
+  min-height: 0;
+  width: max-content;
+  height: 23px;
+  margin: 0;
   font: 12px/1.5 sans-serif;
   border-radius: 16px;
-  background: #ffffff15;
+  background: #262931;
+  box-shadow: 0 0 0 2px #0b0c11;
   color: white;
   border: 0;
-  padding: 2px 7px;
+  padding: 0 5px;
   cursor: pointer;
+}
+.ws-log .own button.message-reaction-count,
+.fs-messages .own button.message-reaction-count,
+.chat-message.own button.message-reaction-count {
+  left: auto;
+  right: 5px;
 }
 @media (prefers-reduced-motion: no-preference) {
   .message-reaction-picker[open],

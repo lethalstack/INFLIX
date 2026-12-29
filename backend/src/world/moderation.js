@@ -10,9 +10,13 @@ export async function moderate(action, id) {
       )
     ).rows;
   if (!id) throw Error('An identifier is required.');
-  const exec = (sql, ...args) => ({ sql, args });
   if (action === 'review')
-    return (await db.execute(exec('SELECT message FROM feedback WHERE id=?', id))).rows;
+    return (await db.execute({sql:'SELECT message FROM feedback WHERE id=?',args:[id]})).rows;
+  return (await db.batch(moderationCommands(action,id), 'write')).map((r) => r.rowsAffected);
+}
+
+export function moderationCommands(action,id) {
+  const exec = (sql, ...args) => ({ sql, args });
   const commands = {
     resolve: [exec("UPDATE feedback SET status='resolved' WHERE id=?", id)],
     close: [exec("UPDATE world_posts SET closed=1,poster=NULL,invitation='—' WHERE id=?", id)],
@@ -27,5 +31,5 @@ export async function moderate(action, id) {
     ],
   };
   if (!Object.hasOwn(commands, action)) throw Error('Unknown moderation action');
-  return (await db.batch(commands[action], 'write')).map((r) => r.rowsAffected);
+  return commands[action];
 }

@@ -1,3 +1,4 @@
+import {count,health} from './admin/metrics.js';
 import { movieCopy, onlineCopy, onlineVariant } from './pushCopy.js';
 import { hashAuthToken } from './auth/services/security.js';
 import webPush from 'web-push';
@@ -321,6 +322,7 @@ async function deliver(job, send) {
         privateKey: process.env.VAPID_PRIVATE_KEY,
       },
     });
+    return 'accepted';
   } catch (error) {
     if ([404, 410].includes(error.statusCode))
       await run(
@@ -332,6 +334,7 @@ async function deliver(job, send) {
              error.statusCode < 500 && ![408, 425, 429].includes(error.statusCode)) {
       console.warn('Engagement push rejected', error.statusCode);
     } else throw error;
+    return [404,410].includes(error.statusCode)?'expired subscription':'rejected';
   }
 }
 
@@ -347,7 +350,8 @@ export async function deliverBatch(send = webPush.sendNotification.bind(webPush)
   await Promise.all(
     rows.map(async (job) => {
       try {
-        if (job.expires > now) await deliver(job, send);
+        const result = job.expires > now ? await deliver(job, send) : 'expired';
+        count('push:'+(result || 'skipped'));
       } catch (error) {
         const retryAfter = error?.headers?.['retry-after'];
         const current = Date.now();
@@ -355,6 +359,7 @@ export async function deliverBatch(send = webPush.sendNotification.bind(webPush)
           ? Date.parse(retryAfter) : current + Number(retryAfter || 0) * 1000;
         const due = Math.max(current + 1000 * 2 ** job.attempts, waitUntil || 0);
         if (job.attempts < 5 && due < job.expires) {
+          count('push:retry');
           await run(
             'UPDATE push_jobs SET due=? WHERE id=?',
             due,
@@ -362,6 +367,7 @@ export async function deliverBatch(send = webPush.sendNotification.bind(webPush)
           );
           return;
         }
+        count('push:failed');
         console.warn('Push delivery exhausted retries');
       }
       await run('DELETE FROM push_jobs WHERE id=? AND event=?', job.id, job.event);
@@ -398,7 +404,12 @@ async function drain() {
 }
 
 export function startPush() {
-  if (started || !pushKey()) return;
+  if (started) return;
+  if (!pushKey()) {
+    console.warn('[INFLIX] Device notifications disabled. Check VAPID configuration.');
+    return;
+  }
+  console.log('[INFLIX] Push and engagement scheduler started');
   started = true;
   // Also collect jobs committed by the serverless World API on the shared database.
   setInterval(wakePush, 2000).unref();
@@ -417,7 +428,9 @@ export function startPush() {
     try {
       await ensureAuthSchema();
       if (await scheduleEngagement()) await wakePush();
+      health('Push scheduler','Running');
     } catch {
+      count('error:push scan'); health('Push scheduler','Scan failed');
       console.warn('Push engagement scan unavailable');
     } finally {
       engagementRunning = false;

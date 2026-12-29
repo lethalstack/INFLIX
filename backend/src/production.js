@@ -1,3 +1,5 @@
+import {adminHandler} from './admin/http.js';
+import {monitor} from './admin/metrics.js';
 import { startEngagement } from './engagement/runner.js';
 import { emailHandler } from './engagement/http.js';
 import { worldHandler, scheduleWorldCleanup } from './world/http.js';
@@ -200,9 +202,11 @@ async function start() {
     next();
   };
 
+  app.post('/api/admin', express.json({limit:'16kb'}), adminHandler);
   app.all('/api/email', express.json({ limit: '2kb' }), emailHandler);
   app.post('/api/world', express.json({ limit: '160kb' }), worldHandler);
   scheduleWorldCleanup();
+  monitor(runtime);
   app.all(
     '/api/auth/:action',
     express.json({ limit: '16kb' }),

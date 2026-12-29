@@ -38,7 +38,7 @@ export default defineConfig(({ command }) => ({
   },
   build: {
     rollupOptions: {
-      input: ['index', 'about', 'blog', 'faq', 'alternatives', 'contact', 'child-safety'].map(
+      input: ['admin','index', 'about', 'blog', 'faq', 'alternatives', 'contact', 'child-safety'].map(
         name => resolve('frontend', name + '.html'),
       ),
     },

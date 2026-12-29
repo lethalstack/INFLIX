@@ -1,3 +1,6 @@
+import {adminHandler} from './admin/http.js';
+import {monitor} from './admin/metrics.js';
+import { startEngagement } from './engagement/runner.js';
 import { emailHandler } from './engagement/http.js';
 import { worldHandler, scheduleWorldCleanup } from './world/http.js';
 import express from 'express';
@@ -129,9 +132,20 @@ app.use((_req, res, next) => {
 });
 
 // Authentication API
+app.post('/api/admin', express.json({limit:'16kb'}), adminHandler);
 app.all('/api/email', express.json({ limit: '2kb' }), emailHandler);
 app.post('/api/world', express.json({ limit: '160kb' }), worldHandler);
 scheduleWorldCleanup();
+monitor();
+// Docker starts this entry point. Keep optional mail off in local development.
+if (process.env.NODE_ENV === 'production') {
+  try {
+    const worker = startEngagement();
+    console.log(worker ? '[INFLIX] Engagement worker started' : '[INFLIX] Engagement email disabled');
+  } catch {
+    console.error('[INFLIX] Engagement disabled. Check sender, origin and Resend key.');
+  }
+}
 app.all('/api/auth/:action', express.json({ limit: '16kb' }), authHandler);
 
 // Feedback API

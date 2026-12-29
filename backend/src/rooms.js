@@ -1,3 +1,4 @@
+import {enabled,visit,trackState} from './admin/metrics.js';
 import { memberMessage } from './roomMessages.js';
 import { attachMediaRelay } from './mediaRelay.js';
 import { partyReceipt, queueRoom } from './push.js';
@@ -204,6 +205,7 @@ export function attachRooms(
   const creationLimits = new Map();
   const snapshot = (room, full = false) => ({
     ...room,
+    metricId: undefined,
     supportsThemes: true,
     theme: themeInfo(room),
     messages: full ? room.messages : room.messages.slice(-STATE_MESSAGES),
@@ -214,6 +216,7 @@ export function attachRooms(
     serverTime: Date.now(),
   });
   const broadcast = (room) => {
+    trackState(room);
     room.lastActivity = Date.now();
     io.to(room.code).emit('room:state', snapshot(room));
   };
@@ -349,6 +352,7 @@ export function attachRooms(
       await socket.join(room.code);
       if (!existing) system(room, memberMessage(room, 'join', user.name));
       broadcast(room);
+      visit(socket,room,!existing && room.people.size===1 && room.hostId===user.id);
       return { room: snapshot(room, true), fresh: !existing };
     };
     event('room:create', async (data) => {
@@ -370,7 +374,8 @@ export function attachRooms(
       } while (rooms.has(code));
       const room = {
         code,
-        name: input.name,
+          ...(enabled()?{metricId:randomUUID()}:{}),
+          name: input.name,
         hostId: input.identity.id,
         locked: false,
         everyoneControls: false,

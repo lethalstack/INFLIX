@@ -1,11 +1,8 @@
-import { ProfilePhoto } from './PersonTile';
 import { alertsMuted } from './Alerts';
 import { DoorClosed, DoorOpen, MonitorUp, Phone, X } from 'lucide-react';
 
 export type Notice = {
   exiting?: boolean;
-  memberId?: string;
-  avatarUrl?: string | null;
   id: string;
   title: string;
   text: string;
@@ -62,8 +59,8 @@ export default function NoticeStack({
     <div className="notice-stack" aria-live="polite">
       {notices.map((notice) =>
         notice.kind === 'join' || notice.kind === 'leave' || notice.kind === 'created' ? (
-          <div key={notice.id} data-arrival={notice.kind === 'join'} className={notice.kind === 'created' ? 'notice notice-created' : 'notice notice-join'}>
-            {notice.kind === 'join' ? <span className="notice-member" aria-hidden="true"><ProfilePhoto name={notice.title} url={notice.avatarUrl}/></span> : notice.kind === 'leave' ? <DoorClosed size={15} aria-hidden="true" /> : <DoorOpen size={15} aria-hidden="true" />}<strong>{notice.title}</strong> {notice.text}
+          <div key={notice.id} className={notice.kind === 'created' ? 'notice notice-created' : 'notice notice-join'}>
+            {notice.kind === 'leave' ? <DoorClosed size={15} aria-hidden="true" /> : <DoorOpen size={15} aria-hidden="true" />}<strong>{notice.title}</strong> {notice.text}
           </div>
         ) : notice.kind === 'screen' ? (
           <div className="notice notice-screen" key={notice.id}>

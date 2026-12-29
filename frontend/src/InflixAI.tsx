@@ -3,7 +3,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties,
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { createPortal } from 'react-dom';
-import { Ellipsis, ArrowUpRight, Globe, Plus, Send, Sparkles, Square, X } from 'lucide-react';
+import { ArrowUpRight, Flag, Globe, Plus, Send, Sparkles, Square, X } from 'lucide-react';
 import './InflixAI.css';
 import { readAiResponse, type AiResponse } from './aiStream';
 import type { Identity } from './types';
@@ -371,6 +371,10 @@ function IzoConversation({
   roomCode,
   identity,
 }: InflixAIProps) {
+  const [reportTarget, setReportTarget] = useState<string>();
+  const hold = useRef<number | undefined>(undefined);
+  const cancelHold = () => window.clearTimeout(hold.current);
+  useEffect(() => () => window.clearTimeout(hold.current), []);
   const [mounted, setMounted] = useState(false);
   const [phase, setPhase] = useState<'closed' | 'open' | 'closing'>('closed');
   const [isMobile, setIsMobile] = useState(
@@ -1507,7 +1511,39 @@ const switchAiMode = () => {
                     </div>
                   </div>
                 ) : (
-                  <div className="inflix-ai-assistant-message" key={message.id || `${message.mode || 'chat'}-${index}`}>
+                  <div className="inflix-ai-assistant-message"
+                    tabIndex={message.id ? 0 : undefined}
+                    onPointerDown={e => {
+                      cancelHold();
+                      if (!message.id || e.button !== 0 || (e.target as HTMLElement).closest('a,button')) return;
+                      const reply = e.currentTarget;
+                      hold.current = window.setTimeout(() => {
+                        if (!reply.isConnected) return;
+                        reply.focus({preventScroll:true});
+                        setReportTarget(message.id);
+                      }, 550);
+                    }}
+                    onPointerUp={cancelHold}
+                    onPointerLeave={cancelHold}
+                    onPointerCancel={cancelHold}
+                    onContextMenu={e => {
+                      if (!message.id || (e.target as HTMLElement).closest('a,button')) return;
+                      e.preventDefault();
+                      cancelHold();
+                      e.currentTarget.focus({preventScroll:true});
+                      setReportTarget(message.id);
+                    }}
+                    onKeyDown={e => {
+                      if (e.key === 'Escape') setReportTarget(undefined);
+                      if (e.key === 'Enter' && e.currentTarget === e.target) {
+                        e.stopPropagation();
+                        setReportTarget(message.id);
+                      }
+                    }}
+                    onBlur={e => {
+                      if (!e.currentTarget.contains(e.relatedTarget)) setReportTarget(undefined);
+                    }}
+                    key={message.id || `${message.mode || 'chat'}-${index}`}>
                     {revealingMessageId && message.id === revealingMessageId ? (
                       <FormattedMessage
                         text={streamPreview}
@@ -1518,10 +1554,9 @@ const switchAiMode = () => {
                       <>
                         <FormattedMessage text={message.text} sources={message.sources} allowLinks />
                         {message.analysis && renderReport(message.analysis)}
-                        {message.id && <details className="izo-response-actions">
-                          <summary aria-label="Response options"><Ellipsis size={16}/></summary>
-                          <button type="button" onClick={async e=>{
-                          e.currentTarget.closest('details')?.removeAttribute('open');
+                        {message.id && reportTarget === message.id && <div className="izo-response-actions">
+                          <button type="button" onClick={async () => {
+                          setReportTarget(undefined);
                           if(!window.confirm('Send this IZO response to the INFLIX team for review?'))return;
                           const body=new FormData();
                           body.append('mode',mode);
@@ -1532,7 +1567,7 @@ const switchAiMode = () => {
                             if(!res.ok||!(await res.json()).ok)throw Error();
                             window.alert('Response reported.');
                           }catch{window.alert('Could not send report. Try again.')}
-                        }}>Report response</button></details>}
+                        }}><Flag size={14} strokeWidth={1.8} aria-hidden="true" />Report response</button></div>}
                         {!message.analysis && message.sources && message.sources.length > 0 && renderResearchSources(message.sources)}
                         {!message.analysis &&
                           message.suggestedQuestions &&

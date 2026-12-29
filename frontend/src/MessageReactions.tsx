@@ -5,7 +5,7 @@ import './MessageReactions.css';
 
 type Props = {
   children: ReactNode;
-  reactions?: Record<string, string>;
+  reactions?: Record<string, string> | string;
   viewer: string;
   onSelect: (emoji: string | null) => void;
 };
@@ -27,8 +27,14 @@ export default function MessageReactions({
       top: rect.top > 70 ? rect.top - 62 : Math.min(innerHeight - 60, rect.bottom + 6),
     });
   };
-  const values = Object.values(reactions);
-  const mine = reactions[viewer];
+  // Older World responses can include the raw JSON column.
+  let map = reactions;
+  if (typeof map === 'string') {
+    try { map = JSON.parse(map); } catch { map = {}; }
+  }
+  const entries = map && typeof map === 'object' && !Array.isArray(map) ? map : {};
+  const values = Object.values(entries).filter(value => emojis.includes(value));
+  const mine = entries[viewer];
   return (
     <>
       <span

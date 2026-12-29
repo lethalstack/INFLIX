@@ -114,7 +114,7 @@ const pages = {
       ],
       [
         'Operations and support',
-        'We use connection records, IP addresses and technical events to deliver the service, troubleshoot errors and limit abuse. We use Vercel Analytics to understand site usage. Support requests include your selected category, message and any contact details you provide. Requests can be stored and forwarded to the team by email.',
+        'We use connection records, IP addresses and technical events to deliver the service, troubleshoot errors and limit abuse. The owner can review signed-in activity, room visits, playback source categories and estimated play time for up to 31 days after last activity. We use Vercel Analytics to understand site usage. Support requests include your selected category, message and any contact details you provide. Requests can be stored and forwarded to the team by email.',
       ],
       [
         'Service providers',

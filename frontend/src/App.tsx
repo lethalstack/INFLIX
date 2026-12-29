@@ -407,6 +407,32 @@ export default function App() {
     else setDialog(null);
   });
   const myPhoto = room?.participants.find((person) => person.id === identity.id)?.avatarUrl ?? null;
+  useEffect(() => {
+    if (import.meta.env.VITE_ADMIN_METRICS !== 'true' || !authUser?.id) return;
+    let receipt: {visit:string; proof:string} | undefined;
+    const ping = () => {
+      if (!document.hidden) void fetch('/api/auth/presence', {
+        method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(receipt ?? {}),
+      }).catch(() => {});
+    };
+    let pending: number | undefined;
+    const note = (value: {visit:string; proof:string}) => {
+      receipt = value;
+      window.clearTimeout(pending);
+      pending = window.setTimeout(ping, 1200);
+    };
+    socket.on('activity:receipt', note);
+    ping();
+    const timer = window.setInterval(ping, 120000);
+    document.addEventListener('visibilitychange', ping);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', ping);
+      window.clearTimeout(pending);
+      socket.off('activity:receipt', note);
+    };
+  }, [authUser?.id]);
+
   const accountPhoto = authUser?.avatarUrl || null;
   useEffect(() => {
     if (!room?.code || !connected || myPhoto === accountPhoto) return;

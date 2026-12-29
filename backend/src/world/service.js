@@ -62,6 +62,10 @@ export async function worldAction(user, input, clock = Date.now) {
       requireValue(await one('SELECT 1 FROM world_terms WHERE account=?',user),'Accept the Terms of Service before sharing.');
     }
     switch (action) {
+      case 'unblock':
+        await changed('DELETE FROM world_blocks WHERE blocker=? AND blocked=?', user, id);
+        result.audience = { users: [user], sections: ['My Profile', 'Discovery'] };
+        break;
       case 'block':
         requireValue(id !== user && await one('SELECT 1 FROM auth_users WHERE id=?',id));
         await run('INSERT OR IGNORE INTO world_blocks VALUES(?,?)',user,id);
@@ -423,7 +427,14 @@ export async function worldAction(user, input, clock = Date.now) {
             result.more = result.messages.length > 100;
             result.messages = result.messages.slice(0, 100).reverse().map(m => ({...m, reactions: JSON.parse(m.reactions)}));
           }
-        } else requireValue(section === 'My Profile');
+        } else {
+          requireValue(section === 'My Profile');
+          result.blocked = (await rows(`SELECT u.id,u.display_name FROM world_blocks b
+            JOIN auth_users u ON u.id=b.blocked WHERE b.blocker=? AND u.deleted_at IS NULL
+            ORDER BY u.display_name`, user)).map(({id,display_name:name}) => ({
+              id, name: !name || hasContact(name) || prohibited(name) ? 'Viewer' : name,
+            }));
+        }
         result.people = {};
         for (const row of await rows(
           `SELECT u.id,u.display_name,u.avatar_url,p.*,

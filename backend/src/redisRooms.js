@@ -1,3 +1,4 @@
+import {enabled,visit,trackState} from './admin/metrics.js';
 import { memberMessage } from './roomMessages.js';
 import { attachMediaRelay } from './mediaRelay.js';
 import { partyReceipt, queueRoom } from './push.js';
@@ -119,7 +120,7 @@ export async function attachRedisRooms(
     playback: room.playback,
     serverTime: Date.now(),
   });
-  const broadcast = (room) => io.to(room.code).emit('room:state', snapshot(room));
+  const broadcast = (room) => {trackState(room); io.to(room.code).emit('room:state', snapshot(room));};
   const system = (room, text) => {
     room.messages.push({ id: randomUUID(), name: 'inflix', text, at: Date.now(), system: true });
     room.messages = room.messages.slice(-MAX_MESSAGES);
@@ -422,6 +423,7 @@ export async function attachRedisRooms(
         const code = [...randomBytes(6)].map((n) => alphabet[n % alphabet.length]).join('');
         const candidate = {
           code,
+          ...(enabled()?{metricId:randomUUID()}:{}),
           name: input.name,
           hostId: input.identity.id,
           locked: false,
@@ -467,6 +469,7 @@ export async function attachRedisRooms(
       }
       socket.data = { code: room.code, personId: input.identity.id };
       await socket.join(room.code);
+      visit(socket,room,true);
       broadcast(room);
       return { room: snapshot(room, true), receipt: partyReceipt(data.account) };
     });
@@ -555,6 +558,7 @@ export async function attachRedisRooms(
       }
       socket.data = { code: input.code, personId: input.identity.id };
       await socket.join(input.code);
+      visit(socket,room,false);
       broadcast(room);
       return { room: snapshot(room, true), fresh: !joinState.existingParticipant };
     });

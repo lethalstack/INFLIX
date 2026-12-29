@@ -2773,8 +2773,8 @@ body .toast.direct-notice svg { color: #ff4864; }
   color: white; background: #21222a; border: 1px solid #ffffff25; box-shadow: 0 5px 20px #0006;
 }
 
-/* One passive shade for overlapping alerts. The controls underneath stay usable. */
-#root::after, .fs-overlay::before {
+/* Dim only for the bottom alert pill. The controls underneath stay usable. */
+#root::after {
   content: "";
   position: fixed;
   inset: 0;
@@ -2783,12 +2783,11 @@ body .toast.direct-notice svg { color: #ff4864; }
   background: #000;
   opacity: 0;
 }
-#root:has(> .toast:not([data-exiting]), .watch-app > .notice-stack > :is(.notice-chat, .notice-call, .notice-screen):not([data-exiting]))::after,
-.fs-overlay:has(:is(.notice-chat, .notice-call, .notice-screen):not([data-exiting]))::before {
+#root:has(> .toast:not([data-exiting]))::after {
   opacity: .32;
 }
 @media (prefers-reduced-motion: no-preference) {
-  #root::after, .fs-overlay::before { transition: opacity 320ms ease; }
+  #root::after { transition: opacity 320ms ease; }
   #root > .toast { animation: crystal-in .22s ease-out both; }
   #root > .toast[data-exiting] { animation: pill-dismiss .32s ease-in-out both; }
   @keyframes pill-dismiss {

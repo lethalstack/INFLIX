@@ -91,6 +91,7 @@ export type Snapshot = {
   posts?: Post[];
   requests?: Request[];
   connections?: Connection[];
+  blocked?: {id:string; name:string}[];
   messages?: Message[];
 };
 type Props = {
@@ -168,6 +169,8 @@ async function api(account: string, action: string, fields: Fields = {}): Promis
       window.confirm('Do you accept the INFLIX Terms of Service at /terms? Do not share abusive, sexual or illegal content.')) {
     return api(account, action, {...fields, acceptTerms:true});
   }
+  if (data.error === 'Unknown action.' && ['react','clearChat','unblock'].includes(action))
+    throw new Error('This server needs an update before you can use this feature.');
   if (!res.ok) throw new Error(data.error || 'Please try again.');
   return data as Snapshot;
 }
@@ -629,6 +632,11 @@ export default function WorldSpace({ counts, account, section, description, cach
     try {
       await api(account, action, { ...fields, id });
       if(action==='report') window.alert('Report sent for review.');
+      if (action === 'unblock') {
+        cache.delete('Discovery');
+        cache.delete('My Profile');
+        setData(old => old && {...old, blocked: old.blocked?.filter(person => person.id !== id)});
+      }
       if(action==='block') { location.reload(); return; }
       if (action === 'save' || action === 'close') cache.delete('My Posts');
       if (action === 'hide') cache.delete('Discovery');
@@ -814,6 +822,21 @@ export default function WorldSpace({ counts, account, section, description, cach
           </a>;
         })}
       </div>
+      {!profile && section === 'My Profile' && !!data?.blocked?.length && (
+        <details className="ws-blocked">
+          <summary>Blocked users ({data.blocked.length})</summary>
+          {data.blocked.map(user => (
+            <div key={user.id}>
+              <span>{user.name}</span>
+              <button disabled={busy} onClick={() => choose({
+                label: 'Unblock',
+                prompt: 'Unblock ' + user.name + '? This won’t restore your previous connection.',
+                run: () => act('unblock', user.id),
+              })}>Unblock</button>
+            </div>
+          ))}
+        </details>
+      )}
     </div>
   ) : null;
   const examples = {

@@ -99,7 +99,7 @@ if (email !== null && email !== undefined) {
       args: [
         randomUUID(),
         category,
-        message.trim(),
+        /^\[(World|IZO) report\]/i.test(message.trim()) ? '[Feedback] ' + message.trim() : message.trim(),
         email?.trim() || null,
         now,
       ],
