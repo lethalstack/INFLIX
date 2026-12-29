@@ -16,7 +16,7 @@ export function SiteFooter({
     return () => cancelAnimationFrame(frame);
   }, [home, mobile]);
 
-  const sources = home ? (mobile ? '#how-it-works' : '#supported-sites') : '/about.html#sources';
+  const sources = home ? (mobile ? '#how-it-works' : '#supported-sites') : '/about#sources';
   return (
     <footer className="l-finale-footer">
       <div className="l-finale-footer-inner">
@@ -57,10 +57,10 @@ export function SiteFooter({
           <div className="l-finale-links">
             <div className="l-footer-column">
               <h3>Product</h3>
-              <a href="/about.html">About INFLIX</a>
-              <a href="/blog.html">Blog</a>
-              <a href="/alternatives.html">Alternatives</a>
-              <a href="/faq.html">FAQ</a>
+              <a href="/about">About INFLIX</a>
+              <a href="/blog">Blog</a>
+              <a href="/alternatives">Alternatives</a>
+              <a href="/faq">FAQ</a>
             </div>
 
             <div className="l-footer-column">
@@ -75,7 +75,7 @@ export function SiteFooter({
             <div className="l-footer-column">
               <h3>Community</h3>
               <a href="/#inflix-world">INFLIX World</a>
-              <a href="/contact.html">Contact</a>
+              <a href="/contact">Contact</a>
               <a href={mobile ? '/#community' : '/#about'}>Join the community</a>
               <a
                 href="https://www.instagram.com/inflixclub/"
@@ -91,7 +91,7 @@ export function SiteFooter({
               <a href="/terms">Terms of Service</a>
               <a href="/privacy">Privacy Policy</a>
               <a href="/cookies">Cookie Policy</a>
-              <a href="/child-safety.html">Child Safety</a>
+              <a href="/child-safety">Child Safety</a>
               <a href="/copyright">Report copyright</a>
               <a href="/licenses">Open-source licenses</a>
             </div>

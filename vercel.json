@@ -18,23 +18,48 @@
     }
   },
   "crons": [
-    { "path": "/api/world", "schedule": "15 3 * * *" },
+    {
+      "path": "/api/world",
+      "schedule": "15 3 * * *"
+    },
     {
       "path": "/api/cleanup-ai",
       "schedule": "0 3 * * *"
     }
   ],
   "rewrites": [
-    { "source": "/create", "destination": "/index.html" },
-    { "source": "/join", "destination": "/index.html" },
-    { "source": "/licenses", "destination": "/index.html" },
-    { "source": "/copyright", "destination": "/index.html" },
-    { "source": "/terms", "destination": "/index.html" },
-    { "source": "/privacy", "destination": "/index.html" },
-    { "source": "/cookies", "destination": "/index.html" },
+    {
+      "source": "/create",
+      "destination": "/"
+    },
+    {
+      "source": "/join",
+      "destination": "/"
+    },
+    {
+      "source": "/licenses",
+      "destination": "/"
+    },
+    {
+      "source": "/copyright",
+      "destination": "/"
+    },
+    {
+      "source": "/terms",
+      "destination": "/"
+    },
+    {
+      "source": "/privacy",
+      "destination": "/"
+    },
+    {
+      "source": "/cookies",
+      "destination": "/"
+    },
     {
       "source": "/room/:code",
-      "destination": "/index.html"
+      "destination": "/"
     }
-  ]
+  ],
+  "cleanUrls": true
 }

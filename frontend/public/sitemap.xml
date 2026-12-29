@@ -5,10 +5,10 @@
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
   </url>
-  <url><loc>https://www.inflix.live/about.html</loc></url>
-  <url><loc>https://www.inflix.live/faq.html</loc></url>
-  <url><loc>https://www.inflix.live/alternatives.html</loc></url>
-  <url><loc>https://www.inflix.live/contact.html</loc></url>
-  <url><loc>https://www.inflix.live/blog.html</loc></url>
-  <url><loc>https://www.inflix.live/child-safety.html</loc></url>
+  <url><loc>https://www.inflix.live/about</loc></url>
+  <url><loc>https://www.inflix.live/faq</loc></url>
+  <url><loc>https://www.inflix.live/alternatives</loc></url>
+  <url><loc>https://www.inflix.live/contact</loc></url>
+  <url><loc>https://www.inflix.live/blog</loc></url>
+  <url><loc>https://www.inflix.live/child-safety</loc></url>
 </urlset>
