@@ -1,3 +1,4 @@
+import { HERO_HEADLINES } from './heroHeadlines';
 import { AlertButton } from './Alerts';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Modal } from './components';
@@ -38,16 +39,6 @@ const highlights = [
   },
 ];
 
-const HERO_HEADLINES = [
-  ['Watch together.', 'Anything. Anywhere.'],
-  ['Your World.', 'Your Entertainment.'],
-  ['Different Places.', 'Same Moment.'],
-  ['Watch More.', 'Together, Anywhere.'],
-  ['One Room.', 'Endless Moments.'],
-  ['Miles Apart.', 'Play Together.'],
-  ['Your People.', 'Your Moments.'],
-  ['One Place.', 'All Together.'],
-];
 
 /**
  * Rotating headline. Each pair flips in letter by letter, holds, then flips out the same
@@ -191,7 +182,6 @@ export default function MobileHome({
               </>
             ) : (
               <>
-                <AlertButton compact />
                 <button className="inflix-home__signin" type="button" onClick={onSignIn}>Sign in</button>
               </>
             )}
@@ -226,8 +216,8 @@ export default function MobileHome({
           <div className="inflix-home__welcome">
             <RotatingHeadline />
             <p className="inflix-home__description">
-              <span>Create a room, share the code, paste a link</span>
-              <span>and enjoy every moment together.</span>
+              <span>Find friends who love the same movies.</span>
+              <span>Share a link and watch in sync.</span>
             </p>
           </div>
         </section>

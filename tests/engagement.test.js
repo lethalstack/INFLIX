@@ -158,3 +158,31 @@ test('friend posts take priority, ordinary presence never triggers email', async
   assert.match(calls[0].text, /Next/);
   assert.equal(await mailTick(config, send, now + day + 1), undefined);
 });
+
+test('Railway runner starts only when configured and sends a real queued event to a stub', async (t) => {
+  const { startEngagement } = await import('../backend/src/engagement/runner.js');
+  assert.equal(startEngagement({}), undefined);
+  assert.throws(() => startEngagement({ ENGAGEMENT_ENABLED: 'true' }));
+  await opt('b', 'posts');
+  await worldAction('a', post);
+  t.mock.method(globalThis, 'fetch', send);
+  const stop = startEngagement({
+    ENGAGEMENT_ENABLED: 'true',
+    RESEND_API_KEY: config.key,
+    ENGAGEMENT_FROM: config.from,
+    ENGAGEMENT_ORIGIN: config.origin,
+  });
+  t.after(stop);
+  for (let i = 0; i < 100; i++) {
+    if ((await sql("SELECT id FROM email_jobs WHERE state='accepted'")).rows.length) break;
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].to, ['b@example.com']);
+});
+
+test('one notification switch controls optional email without opting into promotions', async () => {
+  await opt('b', 'all', false);
+  assert.deepEqual((await opt('b', 'all')).sort(), ['digest', 'friends', 'invites', 'posts']);
+  assert.deepEqual(await opt('b', 'all', false), []);
+});

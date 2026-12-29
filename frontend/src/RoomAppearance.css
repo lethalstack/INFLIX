@@ -209,7 +209,7 @@
   width: min(540px, 94vw);
 }
 .inflix-settings[data-page='Log out'] {
-  width: min(460px, 94vw);
+  width: min(500px, 94vw);
 }
 .inflix-settings form input {
   display: block;
@@ -498,4 +498,15 @@
 }
 .room-wallpaper[data-theme="Himalayan Dawn"]::after {
   opacity: .82;
+}
+
+.inflix-settings { box-sizing: border-box; }
+@media (prefers-reduced-motion: no-preference) {
+  .inflix-settings nav button { transition: background-color 220ms, color 220ms; }
+  .inflix-settings:not([data-preview='true']) > :is(form, section, .appearance-summary, .appearance-summary + div, div:not([hidden]):has(.email-options)) {
+    animation: settings-in 350ms cubic-bezier(.22,1,.36,1);
+  }
+  @keyframes settings-in {
+    from { opacity: 0; transform: translateY(6px); }
+  }
 }

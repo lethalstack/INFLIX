@@ -1,4 +1,3 @@
-import EmailSettings from '../EmailSettings';
 import UnreadBadge from './UnreadBadge';
 import type { WorldCache } from './WorldCache';
 import { ButtonLoading } from '../Loading';
@@ -754,7 +753,6 @@ export default function WorldSpace({ counts, account, section, room, description
     favourites: Heart,
     bio: Film,
   };
-  const [emailOpen, showEmail] = useState(false);
   const profileView = who ? (
     <div className="ws-profile">
       <div className="ws-identity">
@@ -770,12 +768,6 @@ export default function WorldSpace({ counts, account, section, room, description
           </button>
         )}
       </div>
-      {!profile && !preview && section === 'My Profile' && (
-        <details className="email-panel" onToggle={e => showEmail(e.currentTarget.open)}>
-          <summary>Email notifications</summary>
-          {emailOpen && <EmailSettings key={account} account={account} />}
-        </details>
-      )}
       {who.bio && <p>{who.bio}</p>}
       <dl>
         {keys.map((k) => {
@@ -1245,16 +1237,18 @@ export default function WorldSpace({ counts, account, section, room, description
                     Outgoing <UnreadBadge count={counts.outgoing} />
                   </button>
                 </div>
-                <button
-                  className="ws-clear-list"
-                  disabled={busy}
-                  onClick={() => {
-                    chooseScope(sent ? 'outgoing' : 'incoming');
-                    clearDialog(true);
-                  }}
-                >
-                  {pendingAction?.action === 'clearRequests' ? <ButtonLoading message="Clearing requests…" /> : 'Clear all'}
-                </button>
+                {!showSkeleton && !!requests?.length && (
+                  <button
+                    className="ws-clear-list"
+                    disabled={busy}
+                    onClick={() => {
+                      chooseScope(sent ? 'outgoing' : 'incoming');
+                      clearDialog(true);
+                    }}
+                  >
+                    {pendingAction?.action === 'clearRequests' ? <ButtonLoading message="Clearing requests…" /> : 'Clear all'}
+                  </button>
+                )}
               </div>
             )}
             {showSkeleton && section === 'Requests' && (

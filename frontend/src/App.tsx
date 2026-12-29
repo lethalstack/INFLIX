@@ -13,6 +13,7 @@ import {
 } from './localFiles';
 import type { Identity, Room } from './types';
 import Landing from './Landing';
+import { SiteFooter } from './SiteFooter';
 import MobileLanding from './MobileLanding';
 import MobileHome from './MobileHome';
 import AuthScreen from './AuthScreen';
@@ -294,7 +295,12 @@ export default function App() {
     };
   }, []);
   const [connected, setConnected] = useState(socket.connected);
-  const [authMode, setAuthMode] = useState<'login' | 'signup' | null>(null);
+  const [authMode, setAuthMode] = useState<'login' | 'signup' | null>(
+    () => location.hash === '#signup' ? 'signup' : null,
+  );
+  useEffect(() => {
+    if (location.hash === '#signup') history.replaceState(history.state, '', location.pathname + location.search);
+  }, []);
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
 
   const openAuth = useCallback(() => setAuthMode('login'), []);
@@ -696,7 +702,7 @@ export default function App() {
         ? 'Create a room · INFLIX'
         : screen === 'join'
           ? 'Join a room · INFLIX'
-          : 'INFLIX - A New Dimension of Entertainment';
+          : 'INFLIX | Find People to Watch Movies With & Make Friends';
   }, [room?.name, !!room, screen]);
   useEffect(() => {
     const pop = () => {
@@ -935,6 +941,7 @@ export default function App() {
               onBack={closeEntry}
             />
           )}
+          {screen && <SiteFooter mobile={isMobileLanding} />}
         </>
       )}
       {dialog === 'share' && room && (

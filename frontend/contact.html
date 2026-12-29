@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Contact INFLIX · INFLIX</title>
+    <meta
+      name="description"
+      content="Ask a question, tell us what went wrong or suggest a feature."
+    />
+    <link rel="canonical" href="https://www.inflix.live/contact.html" />
+    <link rel="icon" href="/favicon.svg" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;450;500;550;600;650;700&family=Manrope:wght@400;500;600;650;700;750;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/site.css" />
+    <link rel="stylesheet" href="/src/SiteFooter.css" />
+    <script defer src="/site.js"></script>
+  </head>
+  <body>
+    <!-- site-header -->
+    <script type="module" src="/src/staticHeader.ts"></script>
+    <main>
+      <div class="intro">
+        <div class="tag">Support</div>
+        <h1>Contact INFLIX</h1>
+        <p>Ask a question, tell us what went wrong or suggest a feature.</p>
+      </div>
+      <form id="contact" method="post" action="/api/feedback">
+        <label
+          >Your name<input
+            required
+            maxlength="60"
+            name="sender"
+            autocomplete="name"
+            placeholder="Name or nickname"
+        /></label>
+        <label
+          >Email address<input
+            required
+            type="email"
+            name="email"
+            maxlength="254"
+            autocomplete="email"
+            placeholder="you@example.com"
+        /></label>
+        <label
+          >Topic<select name="topic">
+            <option value="other">General feedback</option>
+            <option value="bug">Report a bug</option>
+            <option value="feature">Suggest a feature</option>
+            <option value="safety">Child safety</option>
+          </select></label
+        >
+        <p id="notice" hidden>
+          For immediate danger, contact local emergency services first. Describe the concern in
+          words. Never include abusive material.
+        </p>
+        <label
+          >Message<textarea
+            required
+            name="message"
+            minlength="5"
+            maxlength="1900"
+            rows="5"
+            placeholder="How can we help?"
+          ></textarea></label
+        ><small id="count">0 / 1900</small> <button class="button primary">Send message</button>
+        <p role="status"></p>
+        <small
+          >Messages may be stored and emailed to our team.
+          <a href="/privacy">Privacy Policy</a></small
+        >
+      </form>
+    </main>
+    <!-- site-footer -->
+  </body>
+</html>

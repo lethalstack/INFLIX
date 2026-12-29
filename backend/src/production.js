@@ -1,3 +1,4 @@
+import { startEngagement } from './engagement/runner.js';
 import { emailHandler } from './engagement/http.js';
 import { worldHandler, scheduleWorldCleanup } from './world/http.js';
 import express from 'express';
@@ -43,6 +44,7 @@ let ready = false;
 let shuttingDown = false;
 let databaseReady = false;
 let databaseHealthTimer;
+let stopEngagement;
 let databaseHealthPending = false;
 
 function startDatabaseHealthMonitor() {
@@ -293,6 +295,13 @@ async function start() {
   });
 
   ready = true;
+  // Optional mail must never block room startup or readiness.
+  try {
+    stopEngagement = startEngagement();
+    if (stopEngagement) console.log('[INFLIX] Engagement worker started');
+  } catch {
+    console.error('[INFLIX] Engagement disabled. Check sender, origin and Resend key.');
+  }
   startDatabaseHealthMonitor();
 
   console.log('[INFLIX] Production backend ready', {
@@ -307,6 +316,7 @@ async function shutdown(signal, exitCode = 0) {
   shuttingDown = true;
   ready = false;
   databaseReady = false;
+  stopEngagement?.();
   clearInterval(databaseHealthTimer);
 
   console.log('[INFLIX] Shutdown requested:', signal);

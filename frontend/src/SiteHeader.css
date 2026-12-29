@@ -1,0 +1,109 @@
+@import './HeaderFade.css';
+.site-bar {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  pointer-events: none;
+}
+.site-bar nav {
+  position: relative;
+  z-index: 101;
+  width: max-content;
+  max-width: 100%;
+  margin: auto;
+  padding-inline: 12px;
+  height: 84px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: auto;
+}
+.site-bar a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  text-decoration: none;
+  white-space: nowrap;
+  font:
+    600 14px/1 'DM Sans',
+    sans-serif;
+  min-height: 40px;
+}
+.site-bar .site-home {
+  margin-right: clamp(54px, calc(9vw - 10px), 130px);
+  gap: 10px;
+  font:
+    800 22px/1 Manrope,
+    sans-serif;
+  letter-spacing: -0.045em;
+}
+.site-bar a:last-child {
+  margin-left: 10px;
+}
+.site-bar a:last-child:hover {
+  color: #ff485e;
+}
+.site-bar .site-room {
+  padding: 0 15px;
+  min-height: 34px;
+  font-size: 13px;
+  gap: 7px;
+  letter-spacing: -0.01em;
+  border-radius: 99px;
+  background: rgb(30 30 34 / 0.92);
+  transition:
+    opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+    translate 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+    filter 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+    background 0.2s;
+}
+.site-bar .site-room[href='/create'] {
+  background: #ed233f;
+}
+.site-room:hover {
+  filter: brightness(1.2);
+}
+.site-bar:not(.is-scrolled):not(:focus-within) .site-room {
+  opacity: 0;
+  translate: 0 -8px;
+  filter: blur(3px);
+  pointer-events: none;
+}
+.site-bar.is-scrolled .site-room[href='/join'] {
+  transition-delay: 90ms;
+}
+html:has(.site-bar) {
+  scroll-padding-top: 92px;
+}
+@media (max-width: 630px) {
+  .site-bar nav {
+    padding-inline: 12px;
+    gap: 6px;
+    width: 100%;
+    height: 68px;
+  }
+  .site-bar .site-home {
+    margin-right: auto;
+  }
+  .site-home span,
+  .site-room svg {
+    display: none;
+  }
+  .site-bar a {
+    font-size: 12px;
+  }
+  .site-bar .site-room {
+    padding: 0 8px;
+    min-height: 40px;
+    font-size: 12px;
+  }
+  .site-bar a:last-child {
+    margin-left: 3px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .site-bar .site-room {
+    transition: none;
+  }
+}

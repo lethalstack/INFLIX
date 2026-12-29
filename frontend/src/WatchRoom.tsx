@@ -1302,7 +1302,6 @@ useEffect(() => {
                     </div>
                   </div>
 
-                  <AlertButton />
                   <button
                     type="button"
                     role="menuitem"

@@ -1,5 +1,8 @@
+import { SiteHeader } from './SiteHeader';
+import { trackHeader } from './siteScroll';
+import { SiteFooter } from './SiteFooter';
 import { useEffect } from 'react';
-import { ArrowLeft, ArrowUp, Cookie, FileText, ShieldCheck } from 'lucide-react';
+import { ArrowUp, Cookie, FileText, ShieldCheck } from 'lucide-react';
 import LicenseList from './LicenseList';
 import CopyrightReport from './CopyrightReport';
 import FeedbackWidget from './FeedbackWidget';
@@ -166,26 +169,14 @@ export function LegalPage({ page }: { page: Page }) {
   const { title, intro, icon: Icon, sections } = pages[page];
   useEffect(() => {
     document.title = title + ' · INFLIX';
+    const bar = document.querySelector<HTMLElement>('.site-bar');
+    if (bar) return trackHeader(bar);
   }, [title]);
   return (
+    <>
+    <SiteHeader />
     <div className="legal-page" id="top">
-      <header>
-        <a className="legal-brand" href="/">
-          <img src="/icon-192.png" alt="" />
-          INFLIX
-        </a>
-        <a className="legal-return" href="/">
-          <ArrowLeft size={15} /> Back to home
-        </a>
-      </header>
       <main>
-        <nav aria-label="Legal pages">
-          {(Object.keys(pages) as Page[]).filter(key => (key !== 'copyright' && key !== 'licenses') || page === key).map((key) => (
-            <a key={key} href={'/' + key} aria-current={key === page ? 'page' : undefined}>
-              {pages[key].title}
-            </a>
-          ))}
-        </nav>
         <div className="legal-date">
           <Icon size={17} /> {page === 'licenses' ? 'Acknowledgments' : page === 'copyright' ? 'INFLIX Support' : 'Updated 26 December 2026'}
         </div>
@@ -222,5 +213,7 @@ export function LegalPage({ page }: { page: Page }) {
         </div>}
       </main>
     </div>
+    <SiteFooter mobile={window.matchMedia('(max-width: 767px)').matches} />
+    </>
   );
 }

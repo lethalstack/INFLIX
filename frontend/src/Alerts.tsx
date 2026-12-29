@@ -22,7 +22,7 @@ export async function askNotifications() {
   if (allowed()) window.dispatchEvent(new Event(changed));
 }
 
-export function AlertButton({ compact = false }: { compact?: boolean }) {
+export function AlertButton({ asSwitch = false }: { asSwitch?: boolean }) {
   const [enabled, setEnabled] = useState(allowed);
   const [blocked, setBlocked] = useState(false);
   if (!('Notification' in window)) return null;
@@ -32,12 +32,15 @@ export function AlertButton({ compact = false }: { compact?: boolean }) {
       ? 'Mute notifications'
       : 'Enable notifications';
   return (
+    <>
     <button
-      className={compact ? 'inflix-home__bell' : undefined}
       title={label}
-      aria-label={label}
+      aria-label={asSwitch ? 'Device notifications' : label}
+      className={asSwitch ? 'preference-switch' : undefined}
+      role={asSwitch ? 'switch' : undefined}
+      aria-checked={asSwitch ? enabled : undefined}
       type="button"
-      aria-pressed={enabled}
+      aria-pressed={asSwitch ? undefined : enabled}
       onClick={async () => {
         try {
           if (enabled) localStorage.setItem('inflix-mute-alerts', '1');
@@ -52,9 +55,10 @@ export function AlertButton({ compact = false }: { compact?: boolean }) {
         if (!prompted) window.dispatchEvent(new Event(changed));
       }}
     >
-      {enabled ? <Bell size={16} /> : <BellOff size={16} />}
-      {!compact && label}
+      {!asSwitch && <>{enabled ? <Bell size={16} /> : <BellOff size={16} />}{label}</>}
     </button>
+    {asSwitch && blocked && <p role="status">Allow notifications in your device or browser settings.</p>}
+    </>
   );
 }
 

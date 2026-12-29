@@ -1,3 +1,4 @@
+import { AlertButton } from './Alerts';
 import EmailSettings from './EmailSettings';
 import { ButtonLoading } from './Loading';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -18,7 +19,7 @@ import {
   Eye,
   ChevronLeft,
   Palette,
-  Mail,
+  Bell,
   LogOut,
   User,
 } from 'lucide-react';
@@ -210,6 +211,22 @@ function Settings({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [page, go] = useState('Theme');
+  const previousSize = useRef<DOMRect | null>(null);
+  useLayoutEffect(() => {
+    const el = dialog.current;
+    const from = previousSize.current;
+    previousSize.current = null;
+    if (!el || !from || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const to = el.getBoundingClientRect();
+    const motion = el.animate(
+      [
+        { width: from.width + 'px', height: from.height + 'px' },
+        { width: to.width + 'px', height: to.height + 'px' },
+      ],
+      { duration: 400, easing: 'cubic-bezier(.22, 1, .36, 1)' },
+    );
+    return () => motion.cancel();
+  }, [page]);
   const [name, edit] = useState(user?.displayName || '');
   const [group, browse] = useState(0);
   const [selected, select] = useState(current.name);
@@ -251,7 +268,7 @@ function Settings({
     }
   }
   const [category, options] = entries[group];
-  const tabs = user ? ['Theme', 'Change name', 'Email', 'Log out'] : ['Theme'];
+  const tabs = user ? ['Theme', 'Change name', 'Notifications', 'Log out'] : ['Theme'];
   return (
     <dialog
       ref={dialog}
@@ -280,13 +297,15 @@ function Settings({
           </header>
           <nav aria-label="Settings pages">
             {tabs.map((tab, i) => {
-              const Icon = [Palette, User, Mail, LogOut][i];
+              const Icon = [Palette, User, Bell, LogOut][i];
               return (
                 <button
                   key={tab}
                   disabled={busy}
                   aria-pressed={page === tab}
                   onClick={() => {
+                    if (tab === page) return;
+                    previousSize.current = dialog.current?.getBoundingClientRect() ?? null;
                     if (tab === 'Theme') browse(0);
                     go(tab);
                     report('');
@@ -419,7 +438,17 @@ function Settings({
               </div>
             </>
           )}
-          {page === 'Email' && user && <EmailSettings key={user.id} account={user.id} />}
+          {user && (
+            <div hidden={page !== 'Notifications'}>
+              <EmailSettings key={user.id} account={user.id} />
+              {'Notification' in window && (
+                <div className="notification-row">
+                  <span>Device notifications</span>
+                  <AlertButton asSwitch />
+                </div>
+              )}
+            </div>
+          )}
           {page === 'Change name' && (
             <form
               onSubmit={(e) => {

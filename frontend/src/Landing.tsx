@@ -1,3 +1,6 @@
+import { WorldPreview } from './WorldPreview';
+import { HERO_HEADLINES } from './heroHeadlines';
+import { SiteFooter } from './SiteFooter';
 import './LandingParallax.css';
 import {
   Fragment,
@@ -25,7 +28,7 @@ import {
   Link2,
   Zap,
 } from 'lucide-react';
-import { Brand, Modal } from './components';
+import { Modal } from './components';
 import { getInstallSnapshot } from './install';
 import InstallPill from './InstallPill';
 
@@ -273,16 +276,6 @@ function Actions({ onCreate, onJoin }: { onCreate: () => void; onJoin: () => voi
 const delay = (n: number) => ({ '--d': n }) as CSSProperties;
 
 
-const HERO_HEADLINES = [
-  ['Watch together.', 'Anything. Anywhere.'],
-  ['Your World.', 'Your Entertainment.'],
-  ['Different Places.', 'Same Moment.'],
-  ['Watch More.', 'Together, Anywhere.'],
-  ['One Room.', 'Endless Moments.'],
-  ['Miles Apart.', 'Play Together.'],
-  ['Your People.', 'Your Moments.'],
-  ['One Place.', 'All Together.'],
-];
 
 
 function RotatingHeroHeadline() {
@@ -599,15 +592,15 @@ useEffect(() => {
 
   <p className="l-sub">
     <span>
-      Bring your favourite movies, videos, live streams into one room.
+      Find new friends who love the same movies in INFLIX World.
     </span>
     {' '}
     <span>
-      Watch together in perfect sync. Share a link and invite your people.
+      Pick a film, share a room link and watch in sync.
     </span>
     {' '}
     <span>
-      No sign-up, no complicated setup — just press play.
+      Stay for the conversation after the credits.
     </span>
   </p>
 
@@ -944,54 +937,12 @@ useEffect(() => {
         <section id="inflix-world" className="l-new-feature l-world content-width">
           <div className="l-new-copy">
             <span className="l-kick">INFLIX World</span>
-            <h2 className="l-h2">Somewhere, someone wants to watch what you do.</h2>
-            <p className="l-lede">Discover people with shared interests. Send an interest, connect when they accept, and start a private conversation. Your next movie night starts with a connection.</p>
+            <h2 className="l-h2">Find people to watch movies with.</h2>
+            <p className="l-lede">Post a movie you want to see or browse invitations in INFLIX World. Once you connect, chat privately and watch together. One movie night could be the start of a friendship.</p>
             <div className="l-new-flow">Discover <ArrowRight size={14} /> Connect <ArrowRight size={14} /> Talk <ArrowRight size={14} /> Watch together</div>
           </div>
-          <div className="l-new-art l-world-art">
-            <article className="l-world-post">
-              <span className="l-world-avatar" aria-hidden="true">AM</span>
-              <div className="l-world-post-body">
-                <div className="l-world-post-head">
-                  <div><strong>Alex Morgan</strong><small><i /> Online · India</small></div>
-                  <span className="l-world-time">Just now</span>
-                </div>
-                <p>I’ve been wanting to watch Interstellar again. Anyone up for a watch together tonight?</p>
-                <div className="l-world-post-foot">
-                  <span className="l-world-movie">Interstellar</span>
-                  <span className="l-world-interest">I'm interested</span>
-                </div>
-              </div>
-            </article>
-            <article className="l-world-post">
-              <span className="l-world-avatar" aria-hidden="true">SW</span>
-              <div className="l-world-post-body">
-                <div className="l-world-post-head">
-                  <div><strong>Sarah Williams</strong><small><i /> Online · United Kingdom</small></div>
-                  <span className="l-world-time">Just now</span>
-                </div>
-                <p>Want to watch Batman tonight? Preferably The Dark Knight. Anyone interested?</p>
-                <div className="l-world-post-foot">
-                  <span className="l-world-movie">The Dark Knight</span>
-                  <span className="l-world-interest">I'm interested</span>
-                </div>
-              </div>
-            </article>
-            <article className="l-world-post">
-              <span className="l-world-avatar" aria-hidden="true">DC</span>
-              <div className="l-world-post-body">
-                <div className="l-world-post-head">
-                  <div><strong>Daniel Carter</strong><small><i /> Online · United States</small></div>
-                  <span className="l-world-time">Just now</span>
-                </div>
-                <p>Anyone up for Fight Club? Need company for this masterpiece.</p>
-                <div className="l-world-post-foot">
-                  <span className="l-world-movie">Fight Club</span>
-                  <span className="l-world-interest">I'm interested</span>
-                </div>
-              </div>
-            </article>
-          </div>
+          <WorldPreview />
+
         </section>
 
 {/* 8. Private: the host's controls */}
@@ -1008,7 +959,7 @@ useEffect(() => {
       <br />
       No listing.
       <br />
-      No strangers.
+      You choose who joins.
     </p>
   </div>
 
@@ -1160,97 +1111,7 @@ useEffect(() => {
 </section>
 
 {/* 12. Footer — separate from the cinematic image */}
-<footer className="l-finale-footer">
-  <div className="l-finale-footer-inner">
-    <div className="l-finale-footer-main">
-
-      <div className="l-footer-brand">
-        <Brand />
-
-        <p>Watch together anything, anywhere, perfectly in sync.</p>
-        <p className="l-footer-tagline">
-        Good times. Great company. <span>Still Evolving.</span>
-      </p>
-
-
-
-<div className="l-finale-stores">
-  <a className="l-store-badge" href="#app-store">
-    <img
-      src="https://cdn.simpleicons.org/apple/FFFFFF"
-      alt=""
-      aria-hidden="true"
-    />
-    <span className="l-store-copy">
-      <small>Coming soon to the</small>
-      <strong>App Store</strong>
-    </span>
-  </a>
-
-  <a className="l-store-badge" href="#google-play">
-    <img
-      src="https://cdn.simpleicons.org/googleplay/FFFFFF"
-      alt=""
-      aria-hidden="true"
-    />
-    <span className="l-store-copy">
-      <small>Coming soon to</small>
-      <strong>Google Play</strong>
-    </span>
-  </a>
-</div>
-
-
-      </div>
-
-      <div className="l-finale-links">
-
-        <div className="l-footer-column">
-          <h3>Product</h3>
-          <a href="#how-it-works">How it works</a>
-          <a href="#features">Features</a>
-          <a href="#izo">IZO AI</a>
-          <a href="#inflix-world">INFLIX World</a>
-          <a href="#supported-sites">FAQ</a>
-        </div>
-
-        <div className="l-footer-column">
-          <h3>Watch together</h3>
-          <a href="#supported-sites">YouTube</a>
-          <a href="#supported-sites">Netflix</a>
-          <a href="#supported-sites">Disney+</a>
-          <a href="#supported-sites">All platforms</a>
-        </div>
-
-        <div className="l-footer-column">
-          <h3>Community</h3>
-          <a href="#about">Join the community</a>
-          <a
-            href="https://www.instagram.com/inflixclub/"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Instagram
-          </a>
-        </div>
-
-        <div className="l-footer-column">
-          <h3>Legal</h3>
-          <a href="/terms">Terms of Service</a>
-          <a href="/privacy">Privacy Policy</a>
-          <a href="/cookies">Cookie Policy</a>
-          <a href="/copyright">Report copyright</a>
-          <a href="/licenses">Open-source licenses</a>
-        </div>
-
-      </div>
-    </div>
-
-    <div className="l-finale-footer-bottom">
-      <span>© 2026 INFLIX. All rights reserved.</span>
-    </div>
-  </div>
-</footer>
+<SiteFooter home />
 
           
 

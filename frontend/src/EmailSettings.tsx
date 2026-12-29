@@ -1,14 +1,6 @@
 import { useEffect, useState } from 'react';
 import './EmailSettings.css';
 
-const categories = [
-  ['posts', 'New INFLIX World posts'],
-  ['invites', 'Room invites and connection requests'],
-  ['friends', 'Watch posts from friends'],
-  ['digest', 'Weekly World roundup'],
-  ['promotions', 'Occasional offers and promotions'],
-];
-
 async function request(account: string, change?: { category: string; enabled: boolean }) {
   const response = await fetch('/api/email', {
     method: 'POST',
@@ -21,7 +13,7 @@ async function request(account: string, change?: { category: string; enabled: bo
 }
 
 export default function EmailSettings({ account }: { account: string }) {
-  const [enabled, setEnabled] = useState<string[]>([]);
+  const [enabled, setEnabled] = useState(false);
   const [status, setStatus] = useState<'loading' | 'saving' | 'ready' | 'error'>('loading');
   const [reload, retry] = useState(0);
   useEffect(() => {
@@ -30,7 +22,7 @@ export default function EmailSettings({ account }: { account: string }) {
     request(account)
       .then((list) => {
         if (current) {
-          setEnabled(list);
+          setEnabled(list.length > 0);
           setStatus('ready');
         }
       })
@@ -41,45 +33,39 @@ export default function EmailSettings({ account }: { account: string }) {
       current = false;
     };
   }, [account, reload]);
-  async function toggle(category: string, checked: boolean) {
-    setEnabled((old) => checked ? [...old, category] : old.filter((id) => id !== category));
+  async function toggle(checked: boolean) {
+    setEnabled(checked);
     setStatus('saving');
     try {
-      setEnabled(await request(account, { category, enabled: checked }));
+      const list = await request(account, { category: 'all', enabled: checked });
+      setEnabled(list.length > 0);
       setStatus('ready');
     } catch {
+      setEnabled(!checked);
       setStatus('error');
     }
   }
   return (
     <div className="email-options">
-      <h3>Email notifications</h3>
-      <p>Choose what reaches your inbox. Account and security emails stay on.</p>
-      {status === 'loading' ? (
-        <p role="status">Loading preferences…</p>
-      ) : status === 'error' ? (
+      <label className="notification-row" aria-busy={status === 'loading'}>
+        Email notifications
+        <input
+          type="checkbox"
+          role="switch"
+          className="preference-switch"
+          checked={enabled}
+          disabled={status !== 'ready'}
+          onChange={(e) => void toggle(e.target.checked)}
+        />
+      </label>
+      {status === 'error' && (
         <p role="alert">
-          Couldn’t confirm your settings.{' '}
+          Couldn’t confirm email settings.{' '}
           <button type="button" onClick={() => retry((n) => n + 1)}>
-            Reload
+            Retry
           </button>
         </p>
-      ) : (
-        categories.map(([id, label]) => (
-          <label key={id}>
-            {label}
-            <input
-              type="checkbox"
-              checked={enabled.includes(id)}
-              disabled={status === 'saving'}
-              onChange={(e) => void toggle(id, e.target.checked)}
-            />
-          </label>
-        ))
       )}
-      <p aria-live="polite">
-        {status === 'saving' ? 'Saving…' : 'At most one optional email a day.'}
-      </p>
     </div>
   );
 }

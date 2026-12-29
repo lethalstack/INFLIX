@@ -1,50 +1,88 @@
-.email-options {
-  text-align: left;
-  color: #f5f5f7;
-  font: 14px var(--font-body);
-}
-.email-options label {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  min-height: 46px;
-  border-bottom: 1px solid #ffffff12;
-  cursor: pointer;
-}
-.email-options label input[type='checkbox'] {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  margin: 0;
-  accent-color: #ed1739;
-  appearance: auto;
-}
-.email-options p {
-  color: #aaaab5;
-  font-size: 13px;
-  line-height: 1.5;
-}
-.inflix-settings[data-page='Email'] {
+.inflix-settings[data-page='Notifications'] {
   width: min(540px, 94vw);
 }
-.ws-profile details.email-panel {
-  width: 100%;
-  margin: 14px 0;
-  padding: 12px 16px;
-  background: #ffffff08;
-  border-radius: 18px;
-  box-sizing: border-box;
+.inflix-settings .notification-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 15px 18px;
+  background: #191a20;
+  border-radius: 99px;
+  color: #f5f5f7;
+  font: 600 15px/1.4 var(--font-body);
 }
-.email-panel summary {
+label.notification-row {
   cursor: pointer;
-  font-weight: 500;
 }
-@media (max-width: 490px) {
+.notification-row:has(p) {
+  border-radius: 22px;
+}
+.notification-row p {
+  flex-basis: 100%;
+}
+.inflix-settings .notification-row input.preference-switch,
+.inflix-settings .notification-row button.preference-switch {
+  appearance: none;
+  display: block;
+  position: relative;
+  flex: none;
+  width: 42px;
+  height: 24px;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 99px;
+  background: #454750;
+  cursor: pointer;
+  transition: background-color 220ms ease;
+}
+.inflix-settings .preference-switch::after {
+  content: '';
+  position: absolute;
+  inset: 3px auto auto 3px;
+  width: 18px;
+  height: 18px;
+  background: white;
+  border-radius: 50%;
+  box-shadow: 0 1px 4px #0004;
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.inflix-settings .notification-row input.preference-switch:checked,
+.inflix-settings .notification-row button.preference-switch[aria-checked='true'] {
+  background: #ed233f;
+}
+.inflix-settings .preference-switch:is(:checked, [aria-checked='true'])::after {
+  transform: translateX(18px);
+}
+.inflix-settings .preference-switch:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 3px;
+}
+.notification-row[aria-busy='true'] .preference-switch {
+  opacity: 0.4;
+  cursor: progress;
+}
+.notification-row[aria-busy='true'] .preference-switch::after {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .inflix-settings .preference-switch,
+  .inflix-settings .preference-switch::after {
+    transition: none !important;
+  }
+}
+@media (max-width: 560px) {
   .inflix-settings nav:has(button:nth-child(4)) {
     display: grid;
     grid-template-columns: 1fr 1fr;
     border-radius: 20px;
+  }
+  .inflix-settings .notification-row {
+    padding: 13px 14px;
+    font-size: 14px;
   }
 }

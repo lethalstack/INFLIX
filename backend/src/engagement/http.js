@@ -10,7 +10,22 @@ export async function preferences(user, change, now = Date.now()) {
   const db = getAuthDb();
   if (change) {
     const { category, enabled } = change;
-    if (enabled) {
+    if (category === 'all') {
+      // A general notification opt-in never grants marketing consent.
+      if (enabled) {
+        await db.batch(
+          categories
+            .filter((id) => id !== 'promotions')
+            .map((id) => ({
+              sql: 'INSERT OR IGNORE INTO email_preferences(user,category,since,stop_token) VALUES(?,?,?,?)',
+              args: [user, id, now, randomBytes(32).toString('hex')],
+            })),
+          'write',
+        );
+      } else {
+        await db.execute({ sql: 'DELETE FROM email_preferences WHERE user=?', args: [user] });
+      }
+    } else if (enabled) {
       await db.execute({
         sql: 'INSERT OR IGNORE INTO email_preferences(user,category,since,stop_token) VALUES(?,?,?,?)',
         args: [user, category, now, randomBytes(32).toString('hex')],
@@ -57,7 +72,7 @@ export async function emailHandler(req, res) {
     const change = req.body.change;
     if (
       change !== undefined &&
-      (!categories.includes(change?.category) || typeof change.enabled !== 'boolean')
+      (![...categories, 'all'].includes(change?.category) || typeof change.enabled !== 'boolean')
     )
       return res.status(400).end();
     return res.json({ enabled: await preferences(session.user.id, change) });
