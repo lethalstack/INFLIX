@@ -75,7 +75,17 @@ export async function login(
     !Number.isFinite(user.iat) ||
     Math.abs(now - user.iat * 1000) > 300000
   )
-    return deny('google_identity_or_nonce_validation_failed');
+    return deny(
+      'google_identity_validation: ' + JSON.stringify({
+        emailMatches: user?.email === owner,
+        emailVerified: user?.email_verified === true,
+        subjectPresent: !!user?.sub,
+        noncePresent: !!user?.nonce,
+        nonceMatches: user?.nonce === nonce,
+        issuedAtValid: Number.isFinite(user?.iat),
+        tokenFresh: Math.abs(now - user?.iat * 1000) <= 300000
+      })
+    );
   if (!(await allowed('admin-second', owner, 8))) return deny('authenticator_rate_limit');
   const delta = new TOTP({ secret: process.env.ADMIN_TOTP_SECRET }).validate({
     token: code,
