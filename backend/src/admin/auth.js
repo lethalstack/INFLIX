@@ -45,8 +45,10 @@ export async function login(
 ) {
   const nonce = cookie(req, challenge);
   const { credential, code } = req.body;
-  const deny = () =>
-    res.status(403).json({ error: 'Verify the owner account and use a fresh authenticator code.' });
+  const deny = (reason) => {
+    console.warn('[ADMIN AUTH] Login rejected:', reason);
+    return res.status(403).json({ error: 'Verify the owner account and use a fresh authenticator code.' });
+  };
   if (
     !nonce ||
     typeof credential !== 'string' ||
@@ -54,15 +56,15 @@ export async function login(
     typeof code !== 'string' ||
     !/^\d{6}$/.test(code)
   )
-    return deny();
+    return deny('missing_challenge_or_invalid_input');
   const allowed = async (scope, identifier, limit) =>
     (await consumeRateLimit({ scope, identifier, limit, windowSeconds: 300 })).allowed;
-  if (!(await allowed('admin-google', getClientAddress(req), 20))) return deny();
+  if (!(await allowed('admin-google', getClientAddress(req), 20))) return deny('google_rate_limit');
   let user;
   try {
     user = await verify(credential);
   } catch {
-    return deny();
+    return deny('google_token_verification_failed');
   }
   const now = Date.now();
   if (
@@ -73,14 +75,14 @@ export async function login(
     !Number.isFinite(user.iat) ||
     Math.abs(now - user.iat * 1000) > 300000
   )
-    return deny();
-  if (!(await allowed('admin-second', owner, 8))) return deny();
+    return deny('google_identity_or_nonce_validation_failed');
+  if (!(await allowed('admin-second', owner, 8))) return deny('authenticator_rate_limit');
   const delta = new TOTP({ secret: process.env.ADMIN_TOTP_SECRET }).validate({
     token: code,
     window: 1,
     timestamp: now,
   });
-  if (delta === null) return deny();
+  if (delta === null) return deny('authenticator_code_mismatch');
   const step = Math.floor(now / 30000) + delta;
   // First successful Google + authenticator login pins the immutable Google subject.
   const tx = await getAuthDb().transaction('write');
@@ -94,7 +96,7 @@ export async function login(
     });
     if (!claim.rowsAffected) {
       await tx.rollback();
-      return deny();
+      return deny('subject_mismatch_or_code_replay');
     }
     await tx.execute(
       'DELETE FROM admin_sessions WHERE touched<=unixepoch()-900 OR issued<=unixepoch()-28800',
