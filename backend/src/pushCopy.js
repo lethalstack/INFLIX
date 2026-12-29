@@ -30,23 +30,58 @@ function insert(line, value, fallback, maxLabel, budget) {
 }
 
 const movies = [
-  ['🍿 Save you a seat?', 'Up for %s? There’s room for one more.'],
-  ['👀 Curious about the pick?', 'See who picked %s in INFLIX World.'],
-  ['🎬 Watch buddy wanted', 'Team up for %s. You bring the snacks.'],
-  ['✨ A little screen time?', 'How about %s? Say hi in World.'],
-  ['🎟️ Open invitation', 'Join a fellow fan for %s.'],
-  ['🔥 Tempted to join?', 'Catch %s with someone new.'],
-  ['🛋️ Room on the couch', 'Anyone up for %s? Check the post.'],
-  ['🎥 Worth a second look?', 'First watch or rewatch? Try %s.'],
-  ['🗳️ What’s your vote?', 'Up for %s? Let them know.'],
-  ['💬 Break the ice', 'Chat about %s. See where it goes.'],
+  ['%s 🔥 - You in?', 'Someone picked %s. Good taste, right? 😎'],
+  ['👀 %s - Anyone in?', 'Up for %s? Go see who’s watching 🍿'],
+  ['%s 🎬 Movie time?', 'Fancy watching %s? 🤙 Find some company.'],
+  ['%s - Save me a seat? 🍿', 'Someone’s up for %s. Wanna meet them? 👋'],
+  ['🎟️ %s - Interested?', 'Found a watch pick: %s. Curious? 👀'],
+  ['%s 👀 Thoughts?', 'What do you think of %s? Go say hey ✌️'],
+  ['%s - Why not? 😏', 'Someone wants to watch %s. Could be fun ✨'],
+  ['🍿 %s - Count me in?', 'Good company makes %s even better 🤝'],
+  ['%s - Feeling it? ⚡', 'Here’s a watch pick 👀 %s. Check it out.'],
+  ['🎬 %s - First pick?', 'First watch or rewatch? %s sounds like a plan 🤙'],
+  ['%s 🤙 Wanna watch?', 'Someone’s interested in %s. Break the ice 😎'],
+  ['%s - What’s the vibe? ✨', 'Could %s be your next watch? 🍿'],
+  ['👀 %s caught your eye?', 'Someone posted %s. See who’s behind it 🎬'],
+  ['%s - Movie buddy? 🫶', 'Find someone to enjoy %s with 🤝'],
+  ['%s 🍿 Good pick?', 'So... %s? 👀 See who’s interested.'],
+  ['🔥 %s - Let’s watch?', 'How about %s? Find your watch buddy 🎟️'],
+  ['%s - Curious? 👀', 'Someone picked %s. Go check the vibe ✨'],
+  ['%s 😎 - Your kind?', 'Is %s your kind of watch? Say hey 👋'],
+  ['🎥 %s - Give it a go?', 'Something to watch, someone to meet: %s 🤙'],
+  ['%s - Sounds good? 🎬', 'Thinking about %s? You’re not alone 👀'],
+  ['%s ✌️ Up for it?', 'A fellow viewer picked %s. Go meet them 🫶'],
+  ['🍿 %s - Next watch?', 'Still deciding what to watch? Try %s 😏'],
+  ['%s - Worth a look? 👀', 'Someone’s got %s on their watchlist. Check in 🎬'],
+  ['%s ⚡ - Feeling curious?', 'Less scrolling, more watching. How about %s? 🍿'],
+  ['%s - Find your crew 🤝', 'Someone’s up for %s. Start with a hello 👋'],
+  ['😏 %s - Tempted?', 'Your next watch could be %s. Go explore ✨'],
+  ['%s 🎟️ Anyone watching?', 'See who’s interested in %s. Make a connection 🤙'],
+  ['%s - A little cinema? 🎬', 'How about %s and some good company? 🫶'],
+  ['%s 👀 - The next pick?', 'Someone chose %s. Wanna know who? 😎'],
+  ['%s - Let’s hang out 🍿', 'Find someone who wants to watch %s. Say hey ✌️'],
 ];
 
 export function movieCopy(title, preferred, device) {
-  const tonight = typeof preferred === 'string' && /^tonight[.!?]?$/i.test(preferred.trim());
-  const [headline, body] = choose('post:' + device, movies, ['🍿 New watch invite', 'Up for %s?']);
-  const line = body.replace('%s', tonight ? '“%s” tonight' : '“%s”');
-  return { title: headline, body: insert(line, title, 'a movie', 32, 65) };
+  const tonight =
+    typeof preferred === 'string' &&
+    /^tonight[.!?]?$/i.test(preferred.trim());
+
+  const [headline, body] = choose(
+    'post:' + device,
+    movies,
+    ['%s 🍿 - You in?', 'Up for %s? Say hey 👋'],
+  );
+
+  const line = body.replace(
+    '%s',
+    tonight ? '“%s” tonight' : '“%s”',
+  );
+
+  return {
+    title: insert(headline, title, 'Movie', 28, 30),
+    body: insert(line, title, 'a movie', 32, 65),
+  };
 }
 
 // Use the same local clock as INFLIX account emails. Push subscriptions
@@ -66,46 +101,91 @@ export function onlineVariant(now, seen) {
 }
 
 const online = [
+  // Morning
   [
-    ['☀️ %s is online!', 'Start the day with a hello.'],
-    ['☕ Coffee and a catch-up?', '%s just popped in. Say good morning!'],
-    ['🌤️ %s just popped in!', 'Send that clip you saved last night.'],
-    ['🥐 Breakfast crew?', '%s is here. Bring a friend and a clip.'],
-    ['👋 Yo, %s is online!', 'What made you laugh this morning? Share it.'],
+    ['%s is online ☕', 'A little catch-up sounds good, right? 😎'],
+    ['☀️ %s just popped in', 'Start with a hey 👋 See where it goes.'],
+    ['%s is here ✨', 'Got something funny to share? 😂'],
+    ['%s 👀 Just came online', 'Well, hello there. Go say hey 🤙'],
+    ['%s is online 🚀', 'A little company never hurts 🫶'],
+    ['Hey, %s is here 👋', 'Found a good clip? You know who to send it to 😏'],
+    ['%s just showed up 😎', 'Good vibes incoming ✨ Say hello.'],
+    ['%s is around 🤙', 'Coffee ☕ and a quick catch-up?'],
+    ['⚡ %s is online', 'Got a minute? Make it a fun one 😂'],
+    ['%s is here 🫶', 'Sometimes a simple hey is all it takes ✌️'],
   ],
+
+  // Afternoon
   [
-    ['✨ %s just popped in!', 'Got a spare minute? Catch up over a clip.'],
-    ['💬 Taking a break?', '%s is online. Send a quick hello.'],
-    ['🎥 Boredom called. We declined.', '%s is here. Pick a random video together.'],
-    ['🔗 Got a link saved?', '%s is online. Invite a third and hit play.'],
-    ['👀 Look who’s around', '%s is here. Make plans for later?'],
+    ['%s is online 🚀', 'Looks like things just got interesting 👀'],
+    ['%s just dropped in ⚡', 'Take a little break. Send something funny 😂'],
+    ['👀 %s is around', 'Got a random video? 🎬 Share the chaos.'],
+    ['%s is online 😎', 'Less scrolling, more hanging out 🤙'],
+    ['%s is here 🔥', 'So... 👀 what’s the move?'],
+    ['%s just popped in ✌️', 'A quick hello could turn into a watch party 🍿'],
+    ['Yo, %s is online 🤙', 'Bored? 😏 You’ve got company.'],
+    ['%s is around 🎬', 'Found something worth watching? Share it 🍿'],
+    ['%s is online 😂', 'Send a clip. See who laughs first 👀'],
+    ['✨ %s just showed up', 'A little catch-up wouldn’t hurt 🫶'],
   ],
+
+  // Evening
   [
-    ['🌆 %s is online!', 'How was their day? A quick hello goes far.'],
-    ['🍿 Got plans tonight?', '%s is here. Next episode with the crew?'],
-    ['🔥 %s is here!', 'Send your funniest clip. Let them try to top it.'],
-    ['🎬 Who gets the first pick?', '%s is online. Swap YouTube favorites.'],
-    ['🟢 %s just showed up!', 'One link, a few friends, and you’ve got plans.'],
+    ['%s is online 😈', 'So... 🍿 what’s the move?'],
+    ['%s just showed up 🔥', 'One movie, good company. Sounds nice, huh? 😎'],
+    ['👀 %s is here', 'Got something on your watchlist? 🎬'],
+    ['%s is online 🍿', 'Movie, clips or just a chat? Your call 🤙'],
+    ['%s is around 🚀', 'Well, well, well... 👀 Go say hey.'],
+    ['⚡ %s just dropped in', 'Something worth watching? Share the pick 🎟️'],
+    ['%s is online 😏', 'Who gets to pick the movie? 😂'],
+    ['%s is here 🎬', 'Good cinema. Good company. That’s the vibe ✨'],
+    ['%s just popped in 🤙', 'Forget the endless scrolling 👀 Go hang out.'],
+    ['%s is online 🫶', 'Catch up, laugh a little, see where it goes ✌️'],
   ],
+
+  // Late night
   [
-    ['🌙 %s is around!', 'Late-night conversations hit different.'],
-    ['🦉 Another night owl', '%s is online. Still up for a chat?'],
-    ['✨ One more video?', '%s just popped in. Share a random find.'],
-    ['🌌 %s is up too!', 'Invite another night owl and see what’s trending.'],
-    ['🤭 Midnight giggles?', '%s is here. You know which clip to send.'],
+    ['%s is online 🌙', 'A little conversation hits different ✨'],
+    ['%s is around 👀', 'One more video? Famous last words 😂'],
+    ['🦉 %s just popped in', 'Got something interesting to share? 🎬'],
+    ['%s is here 😈', 'So... what are we watching? 🍿'],
+    ['%s is online 🌌', 'Random conversations are sometimes the best 🤙'],
+    ['%s just showed up 😎', 'A movie or a little chaos? 👀 Your call.'],
+    ['%s is around ✨', 'One good clip can turn into ten 😂'],
+    ['👀 %s is online', 'Got a minute? Go start a conversation 🫶'],
+    ['%s is here 🍿', 'Something cinematic sounds pretty good 🎬'],
+    ['%s just dropped in 🤭', 'Share that ridiculously funny video 😂'],
   ],
+
+  // Returning friend
   [
-    ['👀 Look who’s back!', '%s just returned to INFLIX.'],
-    ['🎉 %s is back!', 'Got a funny link saved for them?'],
-    ['💬 Time for a catch-up', '%s is back. Start with a simple hey.'],
-    ['🙌 The reunion episode', '%s is back online. Get the gang together!'],
-    ['🍿 A familiar face', '%s is back. Pick up where you left off.'],
+    ['%s is back! 🚀', 'Well, well, well... 👀 Time to catch up.'],
+    ['👀 %s is back online', 'A familiar face! Go say hey 👋'],
+    ['%s is back 😎', 'The catch-up episode starts here 🎬'],
+    ['%s just came back 🔥', 'Got something good to share? 🍿'],
+    ['%s is back! 🫶', 'A little reunion sounds nice, right? 🤝'],
+    ['⚡ %s is back', 'Time for a hello and maybe a movie? 🎟️'],
+    ['%s is back online 🤙', 'Pick up the conversation. See where it goes ✨'],
+    ['%s is back 🎉', 'Got a funny clip saved? Now’s your chance 😂'],
+    ['%s is back 👀', 'So... what did you miss? Go catch up ✌️'],
+    ['%s just returned ✨', 'Good to see a familiar face again 🫶'],
   ],
 ];
 
 export function onlineCopy(name, variant, device) {
-  const pairs = Number.isInteger(variant) ? (online[variant] ?? online[1]) : online[1];
+  const pairs = Number.isInteger(variant)
+    ? (online[variant] ?? online[1])
+    : online[1];
+
   const key = 'online:' + device;
-  const pair = choose(key, pairs, ['👋 A friend is online', '%s is here. Say hello!']);
-  return pair.map((line, i) => insert(line, name, 'A friend', 28, i === 0 ? 30 : 65));
+
+  const pair = choose(
+    key,
+    pairs,
+    ['%s is online 👋', 'Go say hey. See where it goes 🤙'],
+  );
+
+  return pair.map((line, i) =>
+    insert(line, name, 'A friend', 28, i === 0 ? 30 : 65),
+  );
 }
