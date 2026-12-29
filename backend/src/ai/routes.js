@@ -144,7 +144,7 @@ export function aiUpload(req, res, next) {
   });
 }
 
-function publicSession(session, visibleAfterSequence = -1) {
+function publicSession(session, visibleAfterSequence = -1, privateAuthor) {
   return {
     id: session.id,
     roomCode: session.roomCode,
@@ -159,7 +159,10 @@ function publicSession(session, visibleAfterSequence = -1) {
         ...(message.requestId ? { requestId: message.requestId } : {}),
         sequence: message.sequence,
         role: message.role,
-        authorParticipantId: message.authorParticipantId,
+        // Older private replies used the storage key as the author.
+        authorParticipantId: privateAuthor && session.mode === 'private' &&
+          message.role === 'assistant' && message.authorParticipantId === session.ownerParticipantId
+          ? privateAuthor : message.authorParticipantId,
         authorName: message.authorName,
         content: message.content,
         attachmentIds: message.attachmentIds || [],
@@ -212,7 +215,7 @@ export async function aiSessionHandler(req, res) {
     if (session.unchanged) return res.json({ unchanged: true });
     const revision = prefix + session.id + ':' + session.version;
     if (known === revision) return res.json({ unchanged: true });
-    return res.json({ session: publicSession(session, cursor), revision });
+    return res.json({ session: publicSession(session, cursor, req.aiParticipant.id), revision });
   } catch (error) {
     console.error('INFLIX AI session error:', error);
     return res.status(error.status || 500).json({ error: 'The conversation could not be loaded.' });
@@ -427,9 +430,9 @@ async function handleTurn(req, res) {
           const saved = visibleMessages.messages[index + 1];
           if (saved?.role !== 'assistant' || !saved.content?.trim() ||
               (saved.requestId && saved.requestId !== requestId) ||
-              saved.authorParticipantId !== participantId) throw Object.assign(new Error('Incomplete turn'), { status: 409 });
+              (saved.authorParticipantId !== participantId && saved.authorParticipantId !== req.aiParticipant.id)) throw Object.assign(new Error('Incomplete turn'), { status: 409 });
           metric('replay', { status: 200 });
-          return { answer: saved.content, analysis: saved.analysis, session: publicSession(session, cursor), rawSession: session };
+          return { answer: saved.content, analysis: saved.analysis, session: publicSession(session, cursor, req.aiParticipant.id), rawSession: session };
         }
       }
       const history = historyFromSession(visibleMessages, cleanQuestion);
@@ -603,7 +606,7 @@ async function handleTurn(req, res) {
         },
         assistantMessage: {
           requestId,
-          authorParticipantId: participantId,
+          authorParticipantId: req.aiParticipant.id,
           authorName: 'IZO',
           role: 'assistant',
           content: answer,
@@ -626,7 +629,7 @@ async function handleTurn(req, res) {
         mode,
         ...(mode === 'private' ? { participantId } : {}),
       });
-      const responseSession = mode === 'shared' ? publicSession(updated, cursor) : publicSession(updated);
+      const responseSession = mode === 'shared' ? publicSession(updated, cursor) : publicSession(updated, -1, req.aiParticipant.id);
       const savedAssistant = updated.messages.find(
         message =>
           message.role === 'assistant' &&

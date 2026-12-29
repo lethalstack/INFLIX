@@ -3732,3 +3732,13 @@
   position: relative !important;
   top: 5px !important;
 }
+
+.izo-response-actions summary {
+  display: grid; place-items: center; width: 36px; height: 30px;
+  color: #adb0bb; cursor: pointer; list-style: none;
+}
+.izo-response-actions summary::-webkit-details-marker { display: none; }
+.izo-response-actions button {
+  background: #ffffff12; color: inherit; border: 0; border-radius: 24px;
+  padding: 10px 16px; font-size: 13px; cursor: pointer;
+}

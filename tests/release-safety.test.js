@@ -195,3 +195,26 @@ test('IZO reports use visible stored assistant evidence, reject hidden replies a
   assert.match(evidence, /actual/);
   assert.doesNotMatch(evidence, /forged/);
 });
+
+test('signed-in private IZO replies match the sender on send, retry and reload', async t => {
+  await init(t, ['izo-owner']);
+  const {randomUUID} = await import('node:crypto');
+  const {default: Redis} = await import('ioredis-mock');
+  const {createAiSessionStore} = await import('../backend/src/ai/sessions.js');
+  const {aiSessionHandler} = await import('../backend/src/ai/routes.js');
+  const aiSessions = createAiSessionStore(new Redis());
+  const id = randomUUID();
+  const requestId = randomUUID();
+  let calls = 0;
+  const req = {
+    aiAccount:'izo-owner', aiParticipant:{id,name:'Viewer'}, aiRoomCode:'ABC234', aiSessions,
+    aiChatWithInflix: async () => { calls++; return 'Hello from IZO.'; },
+    body:{mode:'private',requestId,question:'hello'}, query:{mode:'private'}
+  };
+  for (const handler of [aiHandler, aiHandler, aiSessionHandler]) {
+    const res = {setHeader(){}, status(code){this.code=code; return this;}, json(body){this.body=body;}};
+    await handler(req,res);
+    assert.deepEqual(res.body.session.messages.map(m=>[m.authorParticipantId,m.requestId]),[[id,requestId],[id,requestId]]);
+  }
+  assert.equal(calls,1);
+});

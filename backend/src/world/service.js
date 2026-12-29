@@ -400,14 +400,18 @@ export async function worldAction(user, input, clock = Date.now) {
         } else requireValue(section === 'My Profile');
         result.people = {};
         for (const row of await rows(
-          `SELECT u.id,u.display_name,u.avatar_url,p.* FROM auth_users u LEFT JOIN world_profiles p ON p.user=u.id
+          `SELECT u.id,u.display_name,u.avatar_url,p.*,
+            (SELECT c.id FROM world_connections c WHERE c.active=1 AND
+              ((c.a=? AND c.b=u.id) OR (c.b=? AND c.a=u.id)) LIMIT 1) AS connection_id
+          FROM auth_users u LEFT JOIN world_profiles p ON p.user=u.id
           WHERE u.deleted_at IS NULL AND u.id IN (${Array.from(ids, () => '?').join(',')})`,
-          ...ids,
+          user, user, ...ids,
         )) {
           const details = JSON.parse(row.details || '{}');
           for(const key of Object.keys(details)) if(prohibited(details[key]))delete details[key];
           result.people[row.id] = {
             ...details,
+            connectionId: row.connection_id || undefined,
             name: details.name || (hasContact(row.display_name) ? 'Viewer' : prohibited(row.display_name) ? 'Viewer' : row.display_name),
             photo: row.photo,
             avatar: row.avatar_url,

@@ -58,10 +58,17 @@ test('World private watch invitation across desktop and phone', async ({ browser
   await a.page.getByLabel('Genre', { exact: true }).fill('Sci-Fi');
   await a.page.getByLabel('Language', { exact: true }).fill('English');
   await a.page.getByLabel('Invitation ·').fill('Anyone up for a movie tonight? '.repeat(5));
-  await a.page.locator('.ws-form input[name="terms"]').check();
+  await expect(a.page.locator('.ws-form input[name="terms"]')).toHaveCount(0);
+  a.page.once('dialog',async dialog=>{expect(dialog.message()).toContain('Terms of Service'); await dialog.accept()});
   await a.button('Publish').click();
   await expect(a.page.locator('.ws-card')).toBeVisible();
   await expect(b.button("I'm Interested").first()).toBeVisible({ timeout: 2000 });
+  await expect(b.button('Report post')).toHaveCount(0);
+  await b.button('Post options').first().click();
+  await expect(b.button('Ignore post')).toBeVisible();
+  await b.button('Report post').click();
+  await expect(b.page.getByLabel('Report reason')).toBeVisible();
+  await b.button('Cancel').click();
   if (process.env.WORLD_LIVE_POSTERS)
     await expect
       .poll(() => b.page.locator('img.ws-poster').evaluate((e: HTMLImageElement) => e.naturalWidth))
@@ -176,6 +183,13 @@ test('World private watch invitation across desktop and phone', async ({ browser
   await b.page.screenshot({ path: test.info().outputPath('chat.png'), animations: 'disabled' });
   await expect(b.button('Back to conversations')).toHaveCount(0);
   await expect(b.button('Back to connections')).toBeHidden();
+  await expect(b.page.locator('.ws-log button')).toHaveCount(0);
+  await b.button('Chat options').click();
+  await b.button('Report message').click();
+  await b.page.locator('.ws-message-picker button').first().click();
+  await expect(b.page.getByLabel('Report reason')).toBeVisible();
+  await b.button('Cancel').click();
+  await a.button('Chat options').click();
   await a.button('Back to connections').click();
   await expect(a.page.locator('.ws-chat-link .world-unread')).toHaveCount(0);
   await expect(a.page.locator('.ws-list')).toBeVisible();
@@ -195,7 +209,17 @@ test('World private watch invitation across desktop and phone', async ({ browser
   await a.page.locator('.ws-thread .ws-person button').click();
   await expect(a.page.locator('.ws-list')).toBeHidden();
   await expect(a.page.locator('.ws-partner .ws-profile')).toBeVisible();
-  await a.button('Start watching together').click();
+  await expect(a.button('Start watching together')).toHaveCount(0);
+  await expect(a.button('Report user')).toHaveCount(0);
+  for (const action of ['Report user', 'Block user', 'Remove friend']) {
+    await a.button('Profile options').click();
+    await a.button(action).click();
+    await expect(a.page.getByRole('dialog', { name: action })).toBeVisible();
+    await a.button('Cancel').click();
+  }
+  await a.button('Close profile').click();
+  await a.button('Chat options').click();
+  await a.button('Share room invite').click();
   await a.button('Share invite').click();
   await expect(b.page.locator('.ws-log a')).toHaveAttribute('href', new URL(a.page.url()).pathname, {
     timeout: 2000,
@@ -215,9 +239,10 @@ test('World private watch invitation across desktop and phone', async ({ browser
   await expect(launch.locator('.world-panel')).toHaveCount(0);
   await launch.close();
   await a.button('View profile of Sam').click();
-  await a.button('Remove').click();
-  await expect(a.button('Remove connection')).toHaveCSS('background-color', 'rgb(255, 41, 72)');
-  await a.button('Remove connection').click();
+  await a.button('Profile options').click();
+  await a.button('Remove friend').click();
+  await expect(a.button('Remove friend')).toHaveCSS('background-color', 'rgb(255, 41, 72)');
+  await a.button('Remove friend').click();
   await expect(b.page.getByText('No connections yet')).toBeVisible({ timeout: 2000 });
   await b.button('My Profile').click();
   await expect(b.page.locator('.email-panel')).toHaveCount(0);
@@ -226,7 +251,7 @@ test('World private watch invitation across desktop and phone', async ({ browser
   await b.page.getByLabel('Country').selectOption('IN');
   await b.page.getByLabel('Public social link 1').fill('https://instagram.com/example');
   await b.page.getByLabel('About me').fill('Weekend cinema');
-  await b.page.locator('.ws-form input[name="terms"]').check();
+  await expect(b.page.locator('.ws-form input[name="terms"]')).toHaveCount(0);
   await b.button('Save changes').click();
   await expect(b.page.getByText('Weekend cinema')).toBeVisible();
   await expect(b.page.getByText(/India/)).toBeVisible();

@@ -8,7 +8,7 @@ import { useRoomBack } from '../useRoomBack';
 import { useWorldUpdates } from './useWorldUpdates';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
-  ChevronLeft,
+  ChevronLeft, Ellipsis,
   Languages,
   CalendarClock,
   Clapperboard,
@@ -28,6 +28,7 @@ import {
 import './WorldSpace.css';
 
 type Person = {
+  connectionId?: string;
   name: string;
   country?: string;
   visible?: boolean;
@@ -160,7 +161,7 @@ async function api(account: string, action: string, fields: Fields = {}): Promis
     throw new ReadCooldown(Math.max(1, Number(res.headers.get('Retry-After')) || 10) * 1000);
   if (res.status === 404) throw new Error('World is unavailable on this server.');
   const data = await res.json();
-  if (action === 'send' && res.status === 409 && !fields.acceptTerms &&
+  if (['send', 'save', 'profile'].includes(action) && res.status === 409 && !fields.acceptTerms &&
       data.error === 'Accept the Terms of Service before sharing.' &&
       window.confirm('Do you accept the INFLIX Terms of Service at /terms? Do not share abusive, sexual or illegal content.')) {
     return api(account, action, {...fields, acceptTerms:true});
@@ -377,7 +378,8 @@ export default function WorldSpace({ counts, account, section, room, description
   const [clearing, clearDialog] = useState(false);
   const [scope, chooseScope] = useState('incoming');
   const [outbox, setOutbox] = useState<Message[]>([]);
-  const [confirmation, ask] = useState<{ label: string; prompt: string; run: () => void }>();
+  const [options, setOptions] = useState<{kind: 'post' | 'user' | 'chat' | 'messages'; id: string}>();
+  const [confirmation, ask] = useState<{ label: string; prompt: string; report?: boolean; run: (reason: string) => void }>();
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const draft = drafts[chat] || '';
   const write = (value: string) => setDrafts((prev) => ({ ...prev, [chat]: value }));
@@ -439,10 +441,11 @@ export default function WorldSpace({ counts, account, section, room, description
   }
   useRoomBack(
     'worldDetail',
-    !preview && !!(posterView || clearing || confirmation || emoji || editing || profile || chat),
+    !preview && !!(posterView || clearing || options || confirmation || emoji || editing || profile || chat),
     () => {
       if (posterView) viewPoster(undefined);
       else if (clearing) clearDialog(false);
+      else if (options) setOptions(undefined);
       else if (confirmation) ask(undefined);
       else if (emoji) showEmoji(false);
       else if (editing) edit(undefined);
@@ -613,9 +616,9 @@ export default function WorldSpace({ counts, account, section, room, description
       setError(e instanceof Error ? e.message : 'Message could not be sent.');
     }
   }
-  function report(kind:string,id:string){
-    const reason=window.prompt('Report this '+kind+' to INFLIX. What happened?');
-    if(reason?.trim()) void act('report',id,{kind,reason});
+  function choose(item: NonNullable<typeof confirmation>) {
+    setOptions(undefined);
+    ask(item);
   }
   async function act(action: string, id = '', fields: Fields = {}) {
     if (busy) return;
@@ -662,7 +665,6 @@ export default function WorldSpace({ counts, account, section, room, description
     e.preventDefault();
     const fields = Object.fromEntries(new FormData(e.currentTarget));
     if (finding) return;
-    Object.assign(fields,{acceptTerms:fields.terms==='on'});
     if (editing === 'profile')
       void act('profile', '', { ...fields, visible: fields.visible === 'on' });
     else void act('save', typeof editing === 'object' ? editing.id : '', fields);
@@ -758,6 +760,8 @@ export default function WorldSpace({ counts, account, section, room, description
   const partner = [...(data?.connections ?? []), ...(inbox?.connections ?? [])].find(
     (c) => c.partner === profile,
   );
+  const connectionId = who?.connectionId || partner?.id;
+  const incoming = data?.messages?.filter(m => m.connection === chat && m.sender !== account && m.expires_at > now) ?? [];
   const detailIcons = {
     languages: Languages,
     preferences: CalendarClock,
@@ -768,6 +772,7 @@ export default function WorldSpace({ counts, account, section, room, description
   const profileView = who ? (
     <div className="ws-profile">
       <div className="ws-identity">
+        {profile && <button aria-label="Close profile" onClick={() => visit('')}><ChevronLeft /></button>}
         {person(profile || account)}
         {!profile ? (
           <button onClick={() => edit('profile')}>
@@ -775,8 +780,8 @@ export default function WorldSpace({ counts, account, section, room, description
             Edit profile
           </button>
         ) : (
-          <button aria-label="Close profile" onClick={() => visit('')}>
-            <X />
+          profile !== account && <button aria-label="Profile options" onClick={() => setOptions({kind:'user', id:profile})}>
+            <Ellipsis />
           </button>
         )}
       </div>
@@ -814,28 +819,6 @@ export default function WorldSpace({ counts, account, section, room, description
           </a>;
         })}
       </div>
-      {profile && profile!==account && <div className="ws-actions">
-        <button onClick={()=>report('user',profile)}>Report user</button>
-        <button className="ws-delete" onClick={()=>ask({label:'Block user',prompt:'End this connection and prevent new requests?',run:()=>act('block',profile)})}>Block user</button>
-      </div>}
-      {partner && (
-        <div className="ws-actions">
-          {room && <button onClick={() => invite(partner)}>Start watching together</button>}
-          <button
-            className="ws-delete"
-            onClick={() =>
-              ask({
-                label: 'Remove connection',
-                prompt:
-                  'Delete this chat for both of you? You can reconnect through a new request.',
-                run: () => act('remove', partner.id),
-              })
-            }
-          >
-            Remove
-          </button>
-        </div>
-      )}
     </div>
   ) : null;
   const examples = {
@@ -902,6 +885,51 @@ export default function WorldSpace({ counts, account, section, room, description
           </div>
         </dialog>
       )}
+      {options && (
+        <dialog className="ws-confirm ws-options" aria-label="More actions"
+          ref={el => { if (el && !el.open) el.showModal(); }}
+          onCancel={() => setOptions(undefined)} onKeyDown={e => e.stopPropagation()}>
+          {options.kind === 'chat' ? <>
+            <button onClick={() => { setOptions(undefined); selectChat(''); }}>Back to connections</button>
+            {incoming.length > 0 && <button onClick={() => setOptions({kind:'messages', id:chat})}>Report message</button>}
+            {room && current && <button onClick={() => { setOptions(undefined); invite(current); }}>Share room invite</button>}
+          </> : options.kind === 'messages' ? <>
+            <p>Which message do you want to report?</p>
+            <div className="ws-message-picker">
+              {incoming.slice().reverse().map(m => (
+                <button key={m.id} onClick={() => choose({
+                  label: 'Report message', prompt: 'Report this message?', report: true,
+                  run: reason => act('report', m.id, {kind:'message', reason}),
+                })}>
+                  {m.body} {m.room} · {new Date(m.created_at).toLocaleTimeString()}
+                </button>
+              ))}
+            </div>
+          </> : <button onClick={() => choose({
+            label: 'Report ' + options.kind,
+            prompt: 'Are you sure you want to report this ' + options.kind + '?',
+            report: true,
+            run: reason => act('report', options.id, {kind: options.kind, reason}),
+          })}>Report {options.kind}</button>}
+          {options.kind === 'post' && <button onClick={() => {
+            setOptions(undefined);
+            void act('hide', options.id);
+          }}>Ignore post</button>}
+          {options.kind === 'user' && <>
+            <button onClick={() => choose({
+              label: 'Block user',
+              prompt: 'Block this user? This ends your connection and prevents new requests.',
+              run: () => act('block', options.id),
+            })}>Block user</button>
+            {options.id === profile && connectionId && <button onClick={() => choose({
+              label: 'Remove friend',
+              prompt: 'Remove this friend and delete the chat for both of you? You can reconnect through a new request.',
+              run: () => act('remove', connectionId),
+            })}>Remove friend</button>}
+          </>}
+          <button onClick={() => setOptions(undefined)}>Cancel</button>
+        </dialog>
+      )}
       {confirmation && (
         <dialog
           className="ws-confirm" data-danger={confirmation.label !== 'Share invite'}
@@ -912,18 +940,19 @@ export default function WorldSpace({ counts, account, section, room, description
           onCancel={() => ask(undefined)}
           onKeyDown={(e) => e.stopPropagation()}
         >
-          <p>{confirmation.prompt}</p>
-          <div className="ws-actions">
-            <button onClick={() => ask(undefined)}>Cancel</button>
-            <button
-              onClick={() => {
-                confirmation.run();
-                ask(undefined);
-              }}
-            >
-              {confirmation.label}
-            </button>
-          </div>
+          <form onSubmit={e => {
+            e.preventDefault();
+            confirmation.run(String(new FormData(e.currentTarget).get('reason') || '').trim());
+            ask(undefined);
+          }}>
+            <p>{confirmation.prompt}</p>
+            {confirmation.report && <input name="reason" aria-label="Report reason" placeholder="What happened?"
+              maxLength={300} required pattern=".*\S.*" />}
+            <div className="ws-actions">
+              <button type="button" onClick={() => ask(undefined)}>Cancel</button>
+              <button type="submit">{confirmation.label}</button>
+            </div>
+          </form>
         </dialog>
       )}
       {section === 'Discovery' && !profile && (
@@ -1100,7 +1129,6 @@ export default function WorldSpace({ counts, account, section, room, description
                 <small>Invitations expire 24 hours after posting.</small>
               </>
             )}
-            <label style={{display:'flex',alignItems:'center',gap:8}}><input style={{width:18,height:18}} type="checkbox" name="terms" required/>I agree to the <a href="/terms" target="_blank" rel="noopener">Terms of Service</a></label>
             <div className="ws-actions">
               <button type="button" onClick={() => edit(undefined)}>
                 Cancel
@@ -1146,13 +1174,12 @@ export default function WorldSpace({ counts, account, section, room, description
                 )}
                 <div className="ws-top">
                   {person(p.owner)}
-                  {!mine && <button className="ws-delete" onClick={()=>report('post',p.id)}>Report post</button>}
                   <small>
                     <Clock3 />
                     {remaining(p.expires_at - now)} left
                   </small>
                   {!mine && (
-                    <button aria-label="Hide post" onClick={() => act('hide', p.id)}>
+                    <button aria-label="Post options" onClick={() => setOptions({kind:'post', id:p.id})}>
                       <X />
                     </button>
                   )}
@@ -1423,11 +1450,11 @@ export default function WorldSpace({ counts, account, section, room, description
                             {current && person(current.partner)}
                             <button
                               type="button"
-                              className="ws-back"
-                              aria-label="Back to connections"
-                              onClick={() => selectChat('')}
+                              className="ws-chat-options"
+                              aria-label="Chat options"
+                              onClick={() => setOptions({kind:'chat', id:chat})}
                             >
-                              <ChevronLeft />
+                              <Ellipsis />
                             </button>
                           </div>
                           <div className="ws-log" role="log">
@@ -1448,7 +1475,6 @@ export default function WorldSpace({ counts, account, section, room, description
                                     m.body
                                   )}
                                   <small>
-                                    {m.sender!==account && <button onClick={()=>report('message',m.id)}>Report message</button>}
                                     {new Date(m.created_at).toLocaleTimeString([], {
                                       hour: '2-digit',
                                       minute: '2-digit',

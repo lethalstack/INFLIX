@@ -1,8 +1,10 @@
 package live.inflix.app;
 
+import android.Manifest;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
+import android.content.pm.PackageManager;
 import android.media.AudioAttributes;
 import android.net.Uri;
 import android.os.Build;
@@ -12,7 +14,14 @@ public class DelegationService extends com.google.androidbrowserhelper.trusted.D
 
     @Override
     public boolean onAreNotificationsEnabled(String channelName) {
-        if (!super.onAreNotificationsEnabled(channelName)) return false;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) return false;
+        try {
+            if (!super.onAreNotificationsEnabled(channelName)) return false;
+        } catch (SecurityException denied) {
+            return false;
+        }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true;
         NotificationChannel channel = getSystemService(NotificationManager.class)
                 .getNotificationChannel(CHANNEL);
@@ -22,7 +31,17 @@ public class DelegationService extends com.google.androidbrowserhelper.trusted.D
     @Override
     public boolean onNotifyNotificationWithChannel(String tag, int id,
             Notification notification, String channelName) {
-        if (!onAreNotificationsEnabled(channelName)) return false;
+        try {
+            if (!onAreNotificationsEnabled(channelName)) return false;
+            getSystemService(NotificationManager.class).notify(tag, id, buildNotification(notification));
+            return true;
+        } catch (SecurityException denied) {
+            // Permission can be revoked between the check and delivery.
+            return false;
+        }
+    }
+
+    private Notification buildNotification(Notification notification) {
         Uri sound = Uri.parse("android.resource://" + getPackageName() + "/raw/inflix_chime");
         Notification.Builder builder = Notification.Builder.recoverBuilder(this, notification);
         NotificationManager manager = getSystemService(NotificationManager.class);
@@ -40,7 +59,6 @@ public class DelegationService extends com.google.androidbrowserhelper.trusted.D
         } else {
             builder.setSound(sound);
         }
-        manager.notify(tag, id, builder.build());
-        return true;
+        return builder.build();
     }
 }

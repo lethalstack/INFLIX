@@ -1195,17 +1195,15 @@
 }
 
 .ws-log > div:first-child { margin-top: auto; }
-.ws-thread .ws-actions button.ws-back {
+.ws-thread .ws-actions button.ws-chat-options {
   margin-left: auto;
   background: transparent;
   padding: 0;
   width: 40px;
   height: 40px;
 }
-.ws-thread .ws-back svg { width: 20px; height: 20px; }
-@container world (max-width:740px) {
-  .ws-thread .ws-actions .ws-back { display: none; }
-}
+.ws-thread .ws-chat-options svg { width: 20px; height: 20px; }
+
 @media (max-width: 640px), (max-height: 560px) and (max-width: 1024px), (pointer: coarse) {
   .watch-app:has(.world-typing) .room-dock { visibility: hidden; }
   .world-panel.world-typing {
@@ -1221,7 +1219,7 @@
     .world-inner:has(.ws-compose) .world-nav { display: none; }
     .world-inner:has(.ws-compose) .world-preview { margin-top: 0; }
     .world-inner:has(.ws-compose) .ws-thread .ws-actions { padding: 0; }
-    .world-inner:has(.ws-compose) .ws-thread .ws-back { display: grid; }
+    .world-inner:has(.ws-compose) .ws-thread .ws-chat-options { display: grid; }
     .ws-thread:has(.ws-compose) > small { display: none; }
     .ws-thread:has(.ws-compose) .ws-log { padding-block: 4px 50px; mask-image: none; }
   }
@@ -1329,3 +1327,15 @@ dialog.ws-clear .ws-scope button { padding-inline: 4px; min-height: 38px; }
 .ws-links a:hover {background:#ffffff1a}
 .ws-form small[hidden] {display:none}
 .ws-form label small[role=status] {color:#ff8797}
+
+.ws-options[open] { display: grid; gap: 10px; }
+.ws-options button { justify-content: center; min-height: 44px; }
+.ws-options > button:last-child { background: transparent; color: #b9bbca; }
+.ws-confirm input[name="reason"] {
+  width: 100%; border-radius: 16px; padding: 12px; margin-bottom: 16px;
+  background: #24252e; color: inherit; font: inherit; border: 0;
+}
+.ws-identity > .ws-person { flex: 1; }
+
+.ws-message-picker { display: grid; gap: 8px; overflow-y: auto; max-height: 45dvh; }
+.ws-message-picker button { white-space: normal; overflow-wrap: anywhere; }

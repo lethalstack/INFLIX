@@ -3,7 +3,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties,
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { createPortal } from 'react-dom';
-import { ArrowUpRight, Globe, Plus, Send, Sparkles, Square, X } from 'lucide-react';
+import { Ellipsis, ArrowUpRight, Globe, Plus, Send, Sparkles, Square, X } from 'lucide-react';
 import './InflixAI.css';
 import { readAiResponse, type AiResponse } from './aiStream';
 import type { Identity } from './types';
@@ -1518,7 +1518,10 @@ const switchAiMode = () => {
                       <>
                         <FormattedMessage text={message.text} sources={message.sources} allowLinks />
                         {message.analysis && renderReport(message.analysis)}
-                        {message.id && <button type="button" style={{fontSize:12,opacity:.8}} onClick={async()=>{
+                        {message.id && <details className="izo-response-actions">
+                          <summary aria-label="Response options"><Ellipsis size={16}/></summary>
+                          <button type="button" onClick={async e=>{
+                          e.currentTarget.closest('details')?.removeAttribute('open');
                           if(!window.confirm('Send this IZO response to the INFLIX team for review?'))return;
                           const body=new FormData();
                           body.append('mode',mode);
@@ -1529,7 +1532,7 @@ const switchAiMode = () => {
                             if(!res.ok||!(await res.json()).ok)throw Error();
                             window.alert('Response reported.');
                           }catch{window.alert('Could not send report. Try again.')}
-                        }}>Report response</button>}
+                        }}>Report response</button></details>}
                         {!message.analysis && message.sources && message.sources.length > 0 && renderResearchSources(message.sources)}
                         {!message.analysis &&
                           message.suggestedQuestions &&
