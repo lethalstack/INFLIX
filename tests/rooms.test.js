@@ -549,15 +549,15 @@ for (const url of [
   'https://m.sunporno.com/v/123/example/',
   'https://www.sunporno.com/embed/123',
 ]) {
-  test(`${url} requires the host and explicit confirmation`, async () => {
+  test(`${url} is prohibited even for a confirmed host`, async () => {
     const { host, room } = await setup();
     const { socket } = await guest(room);
     await emit(host, 'room:settings', { everyoneControls: true });
     const video = { ...movie, url, adultConfirmed: true };
     assert.equal((await emit(socket, 'media:add', video)).ok, false);
     assert.equal((await emit(host, 'media:add', { ...video, adultConfirmed: false })).ok, false);
-    assert.equal((await emit(host, 'media:add', video)).ok, true);
-    assert.equal(service.rooms.get(room.code).playlist[0].adult, true);
+    assert.equal((await emit(host, 'media:add', video)).ok, false);
+    assert.equal(service.rooms.get(room.code).playlist.length, 0);
   });
 }
 

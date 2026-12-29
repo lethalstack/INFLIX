@@ -9,7 +9,9 @@ import { normalizeAiSources } from './sources.js';
 import { createAiCompletion } from './providers.js';
 import { metric } from './telemetry.js';
 
+import { safetyInstruction } from '../safety.js';
 const IDENTITY = `
+${safetyInstruction}
 You are IZO — The Interactive Zone, the entertainment companion built into INFLIX.
 
 IDENTITY AND PERSONALITY:

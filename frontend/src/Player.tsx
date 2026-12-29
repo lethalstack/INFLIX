@@ -24,7 +24,7 @@ import type Hls from 'hls.js';
 import InflixAI from './InflixAI';
 import { request, socket, time } from './lib';
 import { chooseLocal, chosenLocal, localFile, onLocalChange } from './localFiles';
-import { createEmbedEngine, embedFor, isSyncedEmbed, isAdultEmbed } from './embeds';
+import { createEmbedEngine, embedFor, isSyncedEmbed } from './embeds';
 import { recoverSlowStream, onStreamChange, serveCurrentFile, shareFiles, streamWaiting, watchFile } from './fileShare';
 import type { DisplayMode, Engine, Identity, Playback, Room } from './types';
 import {
@@ -82,7 +82,7 @@ export default function Player({
   arrivals,
   onFullscreen,
   onBuffer,
-  onReveal,
+
   roomPanel = null,
   worldOpen,
 }: {
@@ -103,7 +103,7 @@ export default function Player({
   roomPanel?: string | null;
   worldOpen: boolean;
   onBuffer: (label: string) => void;
-  onReveal: (id: string) => void;
+
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const youtubeRef = useRef<HTMLDivElement>(null);
@@ -247,10 +247,7 @@ export default function Player({
   // A plain iframe: it has no player API, so it is shown but never synced or driven.
   const plainEmbed = !!embed && !isSyncedEmbed(embed);
   const syncedEmbed = embed && isSyncedEmbed(embed) ? embed : null;
-  // Adult sites stay covered on each screen until that viewer chooses to show them.
-  const adult = (!!embed && isAdultEmbed(embed)) || !!media?.adult;
-  const [revealed, setRevealed] = useState<string | null>(null);
-  const covered = adult && revealed !== media?.id;
+  const covered = !!media?.adult;
 
   const embedded = !!videoId || !!embed;
   // Whoever moves the queue on when something ends: the host, or while the host is away, the
@@ -800,7 +797,7 @@ export default function Player({
     // A plain <video>/<audio> source is driven directly by the sync loop.
     if (!embedded) engineRef.current = videoEngine(el);
 
-    // One chain, so only a single source is ever set up. (Before, an XVideos link also fell
+    // One chain, so only a single source is ever set up. (Before, an external link also fell
     // through to the last branch and the hidden <video> tried to load the page as a file.)
     if (plainEmbed) {
       // A plain iframe with no player API: it is shown, but never synced or driven.
@@ -1673,14 +1670,7 @@ export default function Player({
         {covered && media && (
           <div className="player-error">
             <Film size={28} />
-            <h3>Adult content</h3>
-            <p>
-              This one is for adults only and can’t be kept in sync. Show it on this screen only if
-              you’re 18 or older.
-            </p>
-            <button className="button secondary" onClick={() => { setRevealed(media.id); onReveal(media.id); }}>
-              Show it
-            </button>
+            <h3>Unsupported source</h3>
           </div>
         )}
         {blocked && !error && !needsFile && media && (

@@ -60,7 +60,7 @@ test.describe('touch playback', () => {
     ['https://www.redtube.net/318832021', 'https://embed.redtube.net/?id=318832021'],
     ['https://www.sunporno.com/v/123/example/', 'https://www.sunporno.com/embed/123?skin=skin-done'],
   ]) {
-    test(`mobile embed shows 18+ until consent and has no Retry overlay for ${link}`, async ({ page }) => {
+    test(`mobile embed rejects prohibited links for ${link}`, async ({ page }) => {
       await page.setViewportSize({ width: 390, height: 844 });
       let requests = 0;
       await page.route(frame, route => {
@@ -75,23 +75,10 @@ test.describe('touch playback', () => {
       const input = page.getByLabel('Media link');
       const add = page.getByRole('button', { name: 'Add to our queue' });
       await input.fill(link);
-      await expect(add).toBeDisabled();
       await page.getByLabel('Give it a title').fill('Embed test');
-      await page.getByLabel(/Everyone in this room is 18/).check();
-      await page.getByRole('button', { name: 'Add to our queue' }).click();
-      const show = page.getByRole('button', { name: 'Show it', exact: true });
-      await expect(show).toBeVisible();
-      await expect(page.locator('.queue-art .queue-age-badge')).toHaveText('18+');
-      await expect(page.locator('.queue-art img')).toHaveCount(0);
-      await expect(page.locator('.queue-age-badge')).toBeVisible();
+      await expect(add).toBeDisabled();
+      await expect(page.locator('iframe')).toHaveCount(0);
       expect(requests).toBe(0);
-      await show.click();
-      await expect.poll(() => requests).toBe(1);
-      await expect(page.frameLocator('.plain-embed').getByText('Frame ready')).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0);
-      expect(page.context().pages()).toHaveLength(1);
-      await expect(page).toHaveURL(/\/room\/[A-Z2-9]{6}$/);
-      expect(requests).toBe(1);
     });
   }
 });

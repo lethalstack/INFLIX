@@ -147,7 +147,7 @@ class ReadCooldown extends Error {
 
 class WorldAccessError extends Error {}
 
-async function api(account: string, action: string, fields: Fields = {}) {
+async function api(account: string, action: string, fields: Fields = {}): Promise<Snapshot> {
   const res = await fetch('/api/world', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -160,6 +160,11 @@ async function api(account: string, action: string, fields: Fields = {}) {
     throw new ReadCooldown(Math.max(1, Number(res.headers.get('Retry-After')) || 10) * 1000);
   if (res.status === 404) throw new Error('World is unavailable on this server.');
   const data = await res.json();
+  if (action === 'send' && res.status === 409 && !fields.acceptTerms &&
+      data.error === 'Accept the Terms of Service before sharing.' &&
+      window.confirm('Do you accept the INFLIX Terms of Service at /terms? Do not share abusive, sexual or illegal content.')) {
+    return api(account, action, {...fields, acceptTerms:true});
+  }
   if (!res.ok) throw new Error(data.error || 'Please try again.');
   return data as Snapshot;
 }
@@ -608,12 +613,18 @@ export default function WorldSpace({ counts, account, section, room, description
       setError(e instanceof Error ? e.message : 'Message could not be sent.');
     }
   }
+  function report(kind:string,id:string){
+    const reason=window.prompt('Report this '+kind+' to INFLIX. What happened?');
+    if(reason?.trim()) void act('report',id,{kind,reason});
+  }
   async function act(action: string, id = '', fields: Fields = {}) {
     if (busy) return;
     setPendingAction({ action, id });
     setError('');
     try {
       await api(account, action, { ...fields, id });
+      if(action==='report') window.alert('Report sent for review.');
+      if(action==='block') { location.reload(); return; }
       if (action === 'save' || action === 'close') cache.delete('My Posts');
       if (action === 'hide') cache.delete('Discovery');
       if (action === 'profile') cache.delete('My Profile');
@@ -651,6 +662,7 @@ export default function WorldSpace({ counts, account, section, room, description
     e.preventDefault();
     const fields = Object.fromEntries(new FormData(e.currentTarget));
     if (finding) return;
+    Object.assign(fields,{acceptTerms:fields.terms==='on'});
     if (editing === 'profile')
       void act('profile', '', { ...fields, visible: fields.visible === 'on' });
     else void act('save', typeof editing === 'object' ? editing.id : '', fields);
@@ -802,6 +814,10 @@ export default function WorldSpace({ counts, account, section, room, description
           </a>;
         })}
       </div>
+      {profile && profile!==account && <div className="ws-actions">
+        <button onClick={()=>report('user',profile)}>Report user</button>
+        <button className="ws-delete" onClick={()=>ask({label:'Block user',prompt:'End this connection and prevent new requests?',run:()=>act('block',profile)})}>Block user</button>
+      </div>}
       {partner && (
         <div className="ws-actions">
           {room && <button onClick={() => invite(partner)}>Start watching together</button>}
@@ -1084,6 +1100,7 @@ export default function WorldSpace({ counts, account, section, room, description
                 <small>Invitations expire 24 hours after posting.</small>
               </>
             )}
+            <label style={{display:'flex',alignItems:'center',gap:8}}><input style={{width:18,height:18}} type="checkbox" name="terms" required/>I agree to the <a href="/terms" target="_blank" rel="noopener">Terms of Service</a></label>
             <div className="ws-actions">
               <button type="button" onClick={() => edit(undefined)}>
                 Cancel
@@ -1129,6 +1146,7 @@ export default function WorldSpace({ counts, account, section, room, description
                 )}
                 <div className="ws-top">
                   {person(p.owner)}
+                  {!mine && <button className="ws-delete" onClick={()=>report('post',p.id)}>Report post</button>}
                   <small>
                     <Clock3 />
                     {remaining(p.expires_at - now)} left
@@ -1430,6 +1448,7 @@ export default function WorldSpace({ counts, account, section, room, description
                                     m.body
                                   )}
                                   <small>
+                                    {m.sender!==account && <button onClick={()=>report('message',m.id)}>Report message</button>}
                                     {new Date(m.created_at).toLocaleTimeString([], {
                                       hour: '2-digit',
                                       minute: '2-digit',

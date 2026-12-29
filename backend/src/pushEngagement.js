@@ -1,35 +1,39 @@
+import { engagementCopy } from './pushEngagementCopy.js';
 import { createHash } from 'node:crypto';
 import { ensureAuthSchema, getAuthDb } from './database/db.js';
 
 const HOUR = 3600000;
 const MINUTE = 60000;
-const IST = 330 * MINUTE;
-
-export function engagementWindow(now = Date.now()) {
-  const local = new Date(now + IST);
-  const day = local.toISOString().slice(0, 10);
-  const midnight = Date.parse(day + 'T00:00:00Z') - IST;
-  const hour = local.getUTCHours();
-
-  if (hour >= 12 && hour < 15) {
-    return {
-      day,
-      period: 'daytime',
-      start: midnight + 12 * HOUR,
-      end: midnight + 15 * HOUR,
-    };
+export function engagementWindow(now, timeZone) {
+  if (!timeZone) return null;
+  let parts;
+  try {
+    parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).formatToParts(now);
+  } catch {
+    return null;
   }
-
-  if (hour >= 19 && hour < 22) {
-    return {
-      day,
-      period: 'evening',
-      start: midnight + 19 * HOUR,
-      end: midnight + 22 * HOUR,
-    };
-  }
-
-  return null;
+  const { year, month, day, hour, minute } = Object.fromEntries(
+    parts.map(({ type, value }) => [type, value]),
+  );
+  const h = Number(hour);
+  const startHour = h >= 12 && h < 15 ? 12 : h >= 19 && h < 22 ? 19 : null;
+  if (startHour === null) return null;
+  const start =
+    Math.floor(now / MINUTE) * MINUTE - Number(minute) * MINUTE - (h - startHour) * HOUR;
+  return {
+    day: [year, month, day].join('-'),
+    period: startHour === 12 ? 'daytime' : 'evening',
+    start,
+    end: start + 3 * HOUR,
+  };
 }
 
 export function engagementDue(account, window) {
@@ -38,8 +42,7 @@ export function engagementDue(account, window) {
     .digest()
     .readUInt32BE(0);
 
-  return window.start +
-    (seed % Math.floor((window.end - window.start) / MINUTE)) * MINUTE;
+  return window.start + (seed % Math.floor((window.end - window.start) / MINUTE)) * MINUTE;
 }
 
 export async function engagementPreference(account, enabled) {
@@ -60,16 +63,12 @@ export async function engagementPreference(account, enabled) {
     args: [account],
   });
 
-  return { enabled: Number(rows[0]?.enabled) === 1 };
+  return { enabled: Number(rows[0]?.enabled ?? 1) === 1 };
 }
 
 export async function scheduleEngagement(now = Date.now()) {
-  const window = engagementWindow(now);
-
-  if (!window ||
-      !process.env.VAPID_PUBLIC_KEY ||
-      !process.env.VAPID_PRIVATE_KEY ||
-      !process.env.VAPID_SUBJECT) return 0;
+  if (!process.env.VAPID_PUBLIC_KEY || !process.env.VAPID_PRIVATE_KEY || !process.env.VAPID_SUBJECT)
+    return 0;
 
   await ensureAuthSchema();
 
@@ -77,12 +76,13 @@ export async function scheduleEngagement(now = Date.now()) {
   const seconds = Math.floor(now / 1000);
 
   const sql = `
-    SELECT d.device,u.id AS account
+    SELECT d.device,u.id AS account,z.zone
     FROM push_devices d
     JOIN auth_sessions s ON s.id=d.session
     JOIN auth_users u ON u.id=s.user_id
-    JOIN push_engagement_preferences p ON p.account=u.id
-    WHERE p.enabled=1
+    JOIN push_time_zones z ON z.device=d.device
+    LEFT JOIN push_engagement_preferences p ON p.account=u.id
+    WHERE COALESCE(p.enabled,1)=1
       AND u.deleted_at IS NULL
       AND u.email_verified_at IS NOT NULL
       AND s.revoked_at IS NULL
@@ -102,7 +102,7 @@ export async function scheduleEngagement(now = Date.now()) {
       AND NOT EXISTS (
         SELECT 1 FROM push_engagement_history h
         WHERE h.account=u.id
-          AND ((h.day=? AND h.period=?) OR h.queued>?)
+          AND h.queued>?
       )
       AND NOT EXISTS (
         SELECT 1 FROM push_jobs j
@@ -119,17 +119,25 @@ export async function scheduleEngagement(now = Date.now()) {
     seconds,
     seconds - 2 * 3600,
     now - 15 * MINUTE,
-    window.day,
-    window.period,
     now - 6 * HOUR,
     now,
   ];
 
   const candidates = await db.execute({ sql, args });
 
-  if (!candidates.rows.some(row =>
-    engagementDue(row.account, window) <= now
-  )) return 0;
+  // Pick the most recently registered device before testing its local window.
+  const windows = new Map();
+  function* dueDevices(rows) {
+    const seen = new Set();
+    for (const row of rows) {
+      if (seen.has(row.account)) continue;
+      seen.add(row.account);
+      if (!windows.has(row.zone)) windows.set(row.zone, engagementWindow(now, row.zone));
+      const window = windows.get(row.zone);
+      if (window && engagementDue(row.account, window) <= now) yield { row, window };
+    }
+  }
+  if (dueDevices(candidates.rows).next().done) return 0;
 
   const tx = await db.transaction('write');
   const query = (sql, ...args) => tx.execute({ sql, args });
@@ -137,18 +145,14 @@ export async function scheduleEngagement(now = Date.now()) {
 
   try {
     const { rows } = await query(sql, ...args);
-    const accounts = new Set();
-
-    for (const row of rows) {
-      if (accounts.has(row.account)) continue;
-      accounts.add(row.account);
-
-      if (engagementDue(row.account, window) > now) continue;
-
+    for (const { row, window } of dueDevices(rows)) {
       const claim = await query(
         `INSERT OR IGNORE INTO push_engagement_history
          (account,day,period,queued) VALUES(?,?,?,?)`,
-        row.account, window.day, window.period, now,
+        row.account,
+        window.day,
+        window.period,
+        now,
       );
 
       if (!claim.rowsAffected) continue;
@@ -160,6 +164,7 @@ export async function scheduleEngagement(now = Date.now()) {
         `engagement:${row.account}:${window.day}:${window.period}`,
         JSON.stringify({
           kind: 'engagement',
+          ...engagementCopy(window.period, row.device),
           account: row.account,
           period: window.period,
         }),
@@ -183,26 +188,22 @@ export async function canDeliverEngagement(account, now = Date.now()) {
   const seconds = Math.floor(now / 1000);
   const { rows } = await getAuthDb().execute({
     sql: `
-      SELECT 1 FROM push_engagement_preferences p
-      WHERE p.account=? AND p.enabled=1
+      SELECT 1 FROM auth_users u
+      LEFT JOIN push_engagement_preferences p ON p.account=u.id
+      WHERE u.id=? AND u.deleted_at IS NULL AND u.email_verified_at IS NOT NULL AND COALESCE(p.enabled,1)=1
       AND NOT EXISTS (
         SELECT 1 FROM auth_sessions s
-        WHERE s.user_id=p.account
+        WHERE s.user_id=u.id
           AND s.revoked_at IS NULL
           AND s.expires_at>?
           AND s.last_seen_at>?
       )
       AND NOT EXISTS (
         SELECT 1 FROM world_profiles w
-        WHERE w.user=p.account AND w.seen>?
+        WHERE w.user=u.id AND w.seen>?
       )
     `,
-    args: [
-      account,
-      seconds,
-      seconds - 2 * 3600,
-      now - 15 * MINUTE,
-    ],
+    args: [account, seconds, seconds - 2 * 3600, now - 15 * MINUTE],
   });
 
   return rows.length > 0;

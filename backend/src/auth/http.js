@@ -178,6 +178,7 @@ export async function authHandler(req, res) {
     resend: 'POST',
     login: 'POST',
     google: 'POST',
+    'delete-account': 'POST',
     logout: 'POST',
     forgot: 'POST',
     reset: 'POST',
@@ -204,6 +205,15 @@ export async function authHandler(req, res) {
     const body = req.body && typeof req.body === 'object'
       ? req.body
       : {};
+
+    if (action === 'delete-account') {
+      const {erase,drainDeletionWork}=await import('./delete.js');
+      const session=await getSession(getSessionToken(req));
+      if (!await erase(session,body)) return sendError(res,403,'VERIFY','Sign in again and confirm deletion.');
+      res.setHeader('Set-Cookie',clearSessionCookie({secure:isSecureRequest(req)}));
+      await drainDeletionWork(req.app?.locals?.aiSessions).catch(()=>console.warn('Cleanup queued'));
+      return res.json({ok:true});
+    }
 
     if (action === 'display-name') {
       const token = getSessionToken(req);

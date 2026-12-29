@@ -1,3 +1,4 @@
+import {prohibited} from '../safety.js';
 const cache = new Map();
 const kinds = { movie: 'Movie', tvMovie: 'Movie', tvSeries: 'Series', tvMiniSeries: 'Series' };
 export function validPoster(url) {
@@ -7,7 +8,7 @@ export function validPoster(url) {
   );
 }
 export async function lookupPosters(title, request = fetch) {
-  if (typeof title !== 'string' || title.length > 100 || /@|https?:|\d{8}/i.test(title)) return [];
+  if (typeof title !== 'string' || prohibited(title) || title.length > 100 || /@|https?:|\d{8}/i.test(title)) return [];
   const key = title
     .trim()
     .toLowerCase()

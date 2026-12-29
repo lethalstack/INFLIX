@@ -1,4 +1,6 @@
+import { safetyInstruction } from '../safety.js';
 export const INFLIX_VISION_SYSTEM_PROMPT = `
+${safetyInstruction}
 You are IZO, INFLIX's entertainment companion with visual intelligence.
 
 Maintain your original personality: effortlessly chill,

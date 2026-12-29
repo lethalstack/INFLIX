@@ -4,7 +4,7 @@ import { partyReceipt, queueRoom } from './push.js';
 import recovery from '../../shared/roomRecovery.json' with { type: 'json' };
 import { prepareTheme, themeInfo, themeImage } from './roomTheme.js';
 import { roomReaction } from './reaction.js';
-import { queuePoster } from './queuePoster.js';
+
 import { randomBytes, randomUUID } from 'node:crypto';
 import Redis from 'ioredis';
 import { createAdapter } from '@socket.io/redis-adapter';
@@ -703,7 +703,7 @@ export async function attachRedisRooms(
       const person = room.people[personId];
       io.to(room.code).emit('reaction', roomReaction(data, personId, person.name));
     });
-    event('media:poster', async (data) => queuePoster(await current(), data?.id));
+
     event('media:add', async (data) => {
       await change(
         (room) => {

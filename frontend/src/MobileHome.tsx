@@ -1,3 +1,4 @@
+import DeleteOption from './DeleteOption';
 import { HERO_HEADLINES } from './heroHeadlines';
 import { AlertButton } from './Alerts';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
@@ -254,15 +255,17 @@ export default function MobileHome({
       {confirmLogout && authUser && (
         <Modal title="Heading out?" subtitle="Log out of INFLIX on this device?"
           className="leave-room-modal" showSymbol={false} onClose={cancelLogout}>
-          {accountError && <p role="alert">{accountError}</p>}
-          <div className="confirm-actions">
-            <button className="button secondary" disabled={logoutBusy} onClick={cancelLogout}>
-              Stay a little longer
-            </button>
-            <button className="button primary" disabled={logoutBusy} onClick={handleLogout}>
-              {logoutBusy ? 'Logging out…' : 'Log out'} <ArrowRight size={16} />
-            </button>
-          </div>
+          <DeleteOption busy={logoutBusy}>
+            {accountError && <p role="alert">{accountError}</p>}
+            <div className="confirm-actions">
+              <button className="button secondary" disabled={logoutBusy} onClick={cancelLogout}>
+                Stay a little longer
+              </button>
+              <button className="button primary" disabled={logoutBusy} onClick={handleLogout}>
+                {logoutBusy ? 'Logging out…' : 'Log out'} <ArrowRight size={16} />
+              </button>
+            </div>
+          </DeleteOption>
         </Modal>
       )}
     </main>

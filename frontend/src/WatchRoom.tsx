@@ -56,7 +56,7 @@ import PersonTile, { ProfilePhoto } from './PersonTile';
 import { useCall } from './useCall';
 import { useWakeLock } from './useWakeLock';
 import { youtubeId, youtubeTitle } from './youtube';
-import { embedFor, isSyncedEmbed, isAdultEmbed } from './embeds';
+import { embedFor, isSyncedEmbed } from './embeds';
 import { fileKind, fileTitle } from './uploads';
 import { beginLocalAddition, chooseLocal, localUrl } from './localFiles';
 import { quickReactions, extraReactions } from './ReactionBurst';
@@ -289,15 +289,7 @@ export default function WatchRoom({
   // Per viewer only. Never send a poster to the room or load one before consent.
   useQueueThumbnails(room.playlist, identity.id);
   const [bufferLabel, setBufferLabel] = useState('');
-  const [posters, setPosters] = useState<Record<string, string>>({});
-  function loadPoster(id: string) {
-    if (posters[id]) return;
-    void request<{ poster: string | null }>('media:poster', { id })
-      .then(({ poster }) => {
-        if (poster) setPosters(previous => ({ ...previous, [id]: poster }));
-      })
-      .catch(() => {}); // Keep the age badge if a preview is unavailable.
-  }
+
   const queueList = useRef<HTMLDivElement>(null);
   useEffect(() => {
     drawerRef.current?.toggleAttribute('inert', !panel);
@@ -405,7 +397,7 @@ export default function WatchRoom({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const accountButtonRef = useRef<HTMLButtonElement>(null);
   const accountMenuRef = useRef<HTMLDivElement>(null);
-  const [adultOk, setAdultOk] = useState(false);
+
   const [picker, setPicker] = useState<'closed' | 'quick' | 'expanded'>('closed');
   useEffect(() => { setPicker('closed'); }, [panel]);
   const [speakers, setSpeakers] = useState(true);
@@ -415,7 +407,7 @@ export default function WatchRoom({
   const isEmbedLink = isYouTubeLink || !!linkEmbed;
   // Shown in the room, but its player can't be controlled from outside, so it isn't synced.
   const unsyncedEmbed = !!linkEmbed && !isSyncedEmbed(linkEmbed);
-  const adultEmbed = !!linkEmbed && isAdultEmbed(linkEmbed);
+  const unsupported = /xvideos|sunporno|redtube|pornhub|xnxx|xhamster/i.test(mediaUrl);
   useEffect(() => {
     const url = mediaUrl.trim();
     if (!youtubeId(url)) return;
@@ -1050,7 +1042,7 @@ useEffect(() => {
     title: string;
     url: string;
     kind: 'video' | 'audio';
-    adultConfirmed?: boolean;
+
   }) {
     setBusy(true);
     setFormError('');
@@ -1101,7 +1093,7 @@ useEffect(() => {
       await request('media:add', mediaData);
       setMediaUrl('');
       setMediaTitle('');
-      setAdultOk(false);
+
       closeModal();
       setPanel('queue');
       queueList.current?.scrollTo({ top: 0 });
@@ -1130,7 +1122,6 @@ useEffect(() => {
     setMediaFile(null);
     setMediaTab('link');
     setFormError('');
-    setAdultOk(false);
     setModal('media');
   };
   return (
@@ -1365,7 +1356,7 @@ useEffect(() => {
           onFullscreen={setFullscreen}
           roomPanel={panel}
           worldOpen={worldVisible}
-          onReveal={loadPoster}
+
           overlay={
             <FullscreenChat
               notices={roomNotices}
@@ -1608,7 +1599,7 @@ useEffect(() => {
                   {room.playlist.slice().reverse().map((media) => {
                     const thumb = youtubeId(media.url)
                       ? `https://i.ytimg.com/vi/${youtubeId(media.url)}/mqdefault.jpg`
-                      : posters[media.id];
+                      : undefined;
                     // Embeds whose player can't be controlled from outside aren't synced.
                     const itemEmbed = embedFor(media.url);
                     const unsynced = !!itemEmbed && !isSyncedEmbed(itemEmbed);
@@ -1629,16 +1620,14 @@ useEffect(() => {
                           onClick={() => action('media:select', { id: media.id })}
                         >
                           <span className="queue-art">
-                            {(itemEmbed && isAdultEmbed(itemEmbed)) || media.adult ? (
-                              <span className="queue-age-badge">18+</span>
-                            ) : media.kind === 'audio' ? <Music2 size={20} /> : <Film size={20} />}
+                            {media.kind === 'audio' ? <Music2 size={20} /> : <Film size={20} />}
                             {!thumb && !itemEmbed && !media.adult && media.kind === 'video' && (
                               media.url.startsWith('local:') ? <QueueThumbnail media={media} /> : <QueueFrame url={media.url} />
                             )}
                             {thumb && (
                               <img
                                 src={thumb}
-                                referrerPolicy={posters[media.id] ? 'no-referrer' : undefined}
+
                                 alt=""
                                 loading="lazy"
                                 onError={(e) => e.currentTarget.remove()}
@@ -1933,7 +1922,7 @@ useEffect(() => {
                   title: mediaTitle.trim(),
                   url: mediaUrl.trim(),
                   kind: isEmbedLink ? 'video' : guessKind(mediaUrl.trim()),
-                  adultConfirmed: adultEmbed ? adultOk : undefined,
+
                 });
               }}
             >
@@ -1942,7 +1931,7 @@ useEffect(() => {
                 <input
                   type="url"
                   value={mediaUrl}
-                  onChange={(e) => { setMediaUrl(e.target.value); setAdultOk(false); }}
+                  onChange={(e) => { setMediaUrl(e.target.value);  }}
                   placeholder="https://example.com/a-great-movie.mp4"
                   maxLength={2048}
                   required
@@ -1967,10 +1956,7 @@ useEffect(() => {
               <p className="source-note">
                 {isYouTubeLink
                   ? 'Plays in YouTube’s player for everyone. Videos whose owners block embedding won’t play here.'
-                  : adultEmbed
-                    ? isHost
-                      ? 'This site can’t be kept in sync. Everyone presses play on their own, and each person confirms before it shows.'
-                      : 'Only the host can add adult sites to the queue.'
+                  : unsupported ? 'This source is not supported.'
                     : unsyncedEmbed
                       ? 'Everyone plays independently. Playback is not synchronized.'
                     : isEmbedLink
@@ -1978,16 +1964,7 @@ useEffect(() => {
                       : 'Subscription streaming services aren’t supported. Everyone streams directly from the source.'}
               </p>
 
-              {adultEmbed && isHost && (
-                <label className="adult-confirm">
-                  <input
-                    type="checkbox"
-                    checked={adultOk}
-                    onChange={(e) => setAdultOk(e.target.checked)}
-                  />
-                  This is adult content. Everyone in this room is 18 or older.
-                </label>
-              )}
+
 
               {formError && (
                 <p className="form-error" role="alert">
@@ -2013,7 +1990,7 @@ useEffect(() => {
                   busy ||
                   !mediaUrl.trim() ||
                   !/^https?:\/\/.+/i.test(mediaUrl.trim()) ||
-                  (adultEmbed && (!isHost || !adultOk))
+                  unsupported
                 }
               >
                 {busy ? (

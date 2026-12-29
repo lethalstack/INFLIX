@@ -20,7 +20,7 @@ test('alerts target the right devices, skip edits and reads, and retire expired 
   await ensureAuthSchema();
   t.after(closeAuthDb);
   const sql = (sql, ...args) => getAuthDb().execute({ sql, args });
-  const act = (user, action, id = '', data = {}) => worldAction(user, { action, id, ...data });
+  const act = (user, action, id = '', data = {}) => worldAction(user, { acceptTerms:true, action, id, ...data });
   const endpoint = (id) => 'https://fcm.googleapis.com/fcm/send/' + id;
   const devices = ['a', 'b', 'c', 'guest'];
   for (const id of devices) {
@@ -47,12 +47,20 @@ test('alerts target the right devices, skip edits and reads, and retire expired 
       keys: { auth: 'a'.repeat(22), p256dh: 'b'.repeat(87) },
     };
     const req = { body: { device: randomUUID(), subscription, roomKey }, headers: {} };
+    if (id === 'a') req.body.timeZone = 'America/New_York';
     const result = await registerPush(
       req,
       { json: (data) => data },
       guest ? null : { sessionId: id, user: { id } },
     );
     assert.equal(result.ok, true);
+    if (id === 'a') {
+      const zone = async () => (await sql('SELECT zone FROM push_time_zones')).rows[0]?.zone;
+      assert.equal(await zone(), 'America/New_York');
+      req.body.timeZone = 'Asia/Kolkata';
+      await registerPush(req, { json: data => data }, { sessionId: id, user: { id } });
+      assert.equal(await zone(), 'Asia/Kolkata');
+    }
   }
   const delivered = [];
   const send = async (sub, payload) => delivered.push([sub.endpoint, JSON.parse(payload)]);

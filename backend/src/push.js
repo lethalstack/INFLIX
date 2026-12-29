@@ -19,6 +19,7 @@ export function pushKey() {
 // Only contact known browser push services. Subscription URLs are supplied by clients.
 const registration = z.object({
   device: z.string().uuid(),
+  timeZone: z.string().min(1).max(80).optional(),
   roomKey: z
     .string()
     .regex(/^[a-f0-9]{64}$/)
@@ -67,17 +68,26 @@ export async function registerPush(req, res, session) {
   const { subscription, roomKey, device } = data.data;
   const key = hash(device);
   // A device secret is required to update an existing endpoint.
-  await run(
-    `INSERT INTO push_devices(endpoint,device,subscription,session,room_key,updated)
+  let zone;
+  if (data.data.timeZone) {
+    try {
+      new Intl.DateTimeFormat('en', { timeZone: data.data.timeZone });
+      zone = data.data.timeZone;
+    } catch {
+      // A missing or unsupported zone must not disable ordinary pushes.
+    }
+  }
+  await getAuthDb().batch([{
+    sql: `INSERT INTO push_devices(endpoint,device,subscription,session,room_key,updated)
     VALUES(?,?,?,?,?,?) ON CONFLICT(device) DO UPDATE SET endpoint=excluded.endpoint,
     subscription=excluded.subscription,session=excluded.session,room_key=excluded.room_key,updated=excluded.updated`,
-    subscription.endpoint,
-    key,
-    JSON.stringify(subscription),
-    session?.sessionId ?? null,
-    roomKey,
-    Date.now(),
-  );
+    args: [subscription.endpoint, key, JSON.stringify(subscription), session?.sessionId ?? null, roomKey, Date.now()],
+  }, zone ? {
+    sql: 'INSERT INTO push_time_zones(device,zone) VALUES(?,?) ON CONFLICT(device) DO UPDATE SET zone=excluded.zone',
+    args: [key, zone],
+  } : {
+    sql: 'DELETE FROM push_time_zones WHERE device=?', args: [key],
+  }], 'write');
   return res.json({ ok: true });
 }
 
@@ -221,7 +231,8 @@ async function deliver(job, send) {
   const {
     rows: [device],
   } = await run(
-    `SELECT d.subscription,d.room_key,u.id AS account FROM push_devices d
+    `SELECT d.subscription,d.room_key,u.id AS account,z.zone FROM push_devices d
+    LEFT JOIN push_time_zones z ON z.device=d.device
     ${sessions} WHERE d.device=?`,
     job.device,
   );
@@ -229,10 +240,11 @@ async function deliver(job, send) {
   if (event.kind === 'engagement') {
     if (device.account !== event.account ||
         job.expires <= Date.now() ||
-        engagementWindow()?.period !== event.period ||
+        engagementWindow(Date.now(), device.zone)?.period !== event.period ||
         !(await canDeliverEngagement(device.account))) return;
 
-    Object.assign(event, engagementCopy(event.period, job.device));
+    // Older jobs may predate storing the selected message for retries.
+    if (!event.title || !event.body) Object.assign(event, engagementCopy(event.period, job.device));
     delete event.account;
     delete event.period;
   } else if (event.kind === 'online' || event.kind === 'party') {
@@ -278,9 +290,11 @@ async function deliver(job, send) {
   } else {
     const check = await run(
       `SELECT title,preferred,expires_at FROM world_posts p WHERE id=? AND closed=0 AND expires_at>? AND owner IS NOT ?
+       AND NOT EXISTS(SELECT 1 FROM world_blocks WHERE p.owner IN(blocker,blocked) AND ? IN(blocker,blocked))
        AND NOT EXISTS(SELECT 1 FROM world_hidden WHERE post=p.id AND user=?)`,
       event.id,
       Date.now(),
+      device.account,
       device.account,
       device.account,
     );
@@ -314,7 +328,10 @@ async function deliver(job, send) {
         job.device,
         subscription.endpoint,
       );
-    else throw error;
+    else if (event.kind === 'engagement' && error.statusCode >= 400 &&
+             error.statusCode < 500 && ![408, 425, 429].includes(error.statusCode)) {
+      console.warn('Engagement push rejected', error.statusCode);
+    } else throw error;
   }
 }
 
@@ -331,12 +348,16 @@ export async function deliverBatch(send = webPush.sendNotification.bind(webPush)
     rows.map(async (job) => {
       try {
         if (job.expires > now) await deliver(job, send);
-      } catch {
-        if (job.attempts < 5 &&
-            !job.event.startsWith('engagement:')) {
+      } catch (error) {
+        const retryAfter = error?.headers?.['retry-after'];
+        const current = Date.now();
+        const waitUntil = retryAfter && !Number.isFinite(Number(retryAfter))
+          ? Date.parse(retryAfter) : current + Number(retryAfter || 0) * 1000;
+        const due = Math.max(current + 1000 * 2 ** job.attempts, waitUntil || 0);
+        if (job.attempts < 5 && due < job.expires) {
           await run(
             'UPDATE push_jobs SET due=? WHERE id=?',
-            now + 1000 * 2 ** job.attempts,
+            due,
             job.id,
           );
           return;

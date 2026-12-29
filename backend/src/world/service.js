@@ -1,3 +1,4 @@
+import { prohibited } from '../safety.js';
 import { queueWorld, queueOnline, queueParty } from '../push.js';
 import { validPoster } from './posters.js';
 import { randomUUID } from 'node:crypto';
@@ -18,6 +19,7 @@ function field(value, max, optional = false, personal = false) {
     (optional || text) && [...text].length <= max && !text.includes('\0'),
     'Check the length of your entry.',
   );
+  requireValue(!prohibited(text), 'This content is not allowed.');
   if (!personal) requireValue(!hasContact(text), 'Share contact details only in private chat.');
   return text;
 }
@@ -53,7 +55,34 @@ export async function worldAction(user, input, clock = Date.now) {
     if (action !== 'view') result.audience = { users: [pair.a, pair.b] };
   };
   try {
+    requireValue(!await one('SELECT 1 FROM world_suspensions WHERE account=?',user),'World access suspended. Contact us to appeal.');
+    if (['save','profile','send'].includes(action)) {
+      if(input.acceptTerms === true) await run('INSERT OR IGNORE INTO world_terms VALUES(?,?)',user,now);
+      requireValue(await one('SELECT 1 FROM world_terms WHERE account=?',user),'Accept the Terms of Service before sharing.');
+    }
     switch (action) {
+      case 'block':
+        requireValue(id !== user && await one('SELECT 1 FROM auth_users WHERE id=?',id));
+        await run('INSERT OR IGNORE INTO world_blocks VALUES(?,?)',user,id);
+        await run('UPDATE world_connections SET active=0 WHERE ? IN(a,b) AND ? IN(a,b)',user,id);
+        await run(`UPDATE world_requests SET status='Cancelled' WHERE status='Pending' AND
+          ((sender=? AND post IN(SELECT id FROM world_posts WHERE owner=?)) OR
+           (sender=? AND post IN(SELECT id FROM world_posts WHERE owner=?)))`,user,id,id,user);
+        result.audience={users:[user,id]};
+        break;
+      case 'report': {
+        const evidence=input.kind==='post'
+          ? await one('SELECT owner AS target,title,invitation FROM world_posts WHERE id=? AND owner<>? AND closed=0 AND expires_at>?',id,user,now)
+          : input.kind==='message'
+          ? await one('SELECT sender AS target,body FROM world_messages m JOIN world_connections c ON m.connection=c.id WHERE m.id=? AND sender<>? AND ? IN(c.a,c.b) AND m.expires_at>?',id,user,user,now)
+          : await one('SELECT id AS target,display_name FROM auth_users WHERE id=? AND id<>?',id,user);
+        requireValue(evidence);
+        const reason=String(input.reason||'').trim().slice(0,300);
+        requireValue(reason,'Add a reason.');
+        await run("INSERT INTO feedback(id,category,message,created_at) VALUES(?,'other',?,?)",randomUUID(),
+          '[World report] '+JSON.stringify({kind:input.kind,id,evidence,reason}),Math.floor(now/1000));
+        break;
+      }
       case 'unread': {
         const unread = await one(`SELECT count(*) AS total, min(m.expires_at) AS expiry,
           CASE WHEN count(distinct m.connection)=1 THEN min(m.connection) END AS thread
@@ -183,6 +212,7 @@ export async function worldAction(user, input, clock = Date.now) {
           now,
         );
         requireValue(post);
+        requireValue(!await one('SELECT 1 FROM world_blocks WHERE ? IN(blocker,blocked) AND ? IN(blocker,blocked)',user,post.owner));
         result.audience = { users: action === 'hide' ? [user] : [user, post.owner] };
         if (action === 'hide') await run('INSERT OR IGNORE INTO world_hidden VALUES(?,?)', user, id);
         else {
@@ -300,6 +330,7 @@ export async function worldAction(user, input, clock = Date.now) {
             (SELECT count(*) FROM world_requests WHERE post=p.id AND status='Pending' AND (sender=? OR p.owner=?)) AS pending,
             EXISTS(SELECT 1 FROM world_connections WHERE active=1 AND ? IN(a,b) AND p.owner IN(a,b)) AS connected
             FROM world_posts p WHERE ${active} AND owner${mine ? '=' : '<>'}? AND NOT EXISTS(SELECT 1 FROM world_hidden WHERE user=? AND post=p.id)
+            AND NOT EXISTS(SELECT 1 FROM world_blocks WHERE p.owner IN(blocker,blocked) AND ? IN(blocker,blocked))
             ${search ? 'AND instr(lower(p.title), lower(?)) > 0' : ''}
             ORDER BY created_at DESC,id LIMIT 13 OFFSET ?`,
             user,
@@ -308,11 +339,12 @@ export async function worldAction(user, input, clock = Date.now) {
             now,
             user,
             user,
+            user,
             ...(search ? [search] : []),
             offset,
           );
           result.more = result.posts.length > 12;
-          result.posts = result.posts.slice(0, 12);
+          result.posts = result.posts.slice(0, 12).filter(p=>!prohibited([p.title,p.invitation,p.poster]));
           result.posts.forEach((p) => ids.add(p.owner));
         } else if (section === 'Requests') {
           result.requests = await rows(
@@ -320,6 +352,7 @@ export async function worldAction(user, input, clock = Date.now) {
             CASE WHEN status='Pending' AND (closed=1 OR expires_at<=?) THEN 'Expired' ELSE status END status
             FROM world_requests r JOIN world_posts p ON p.id=r.post WHERE ${input.sent === true ? 'sender' : 'owner'}=?
             AND NOT EXISTS (SELECT 1 FROM world_request_history_hidden h WHERE h.user=? AND h.request=r.id)
+            AND NOT EXISTS(SELECT 1 FROM world_blocks WHERE r.sender IN(blocker,blocked) AND p.owner IN(blocker,blocked))
             ORDER BY r.created_at DESC,r.id LIMIT 13 OFFSET ?`,
             now,
             user,
@@ -372,9 +405,10 @@ export async function worldAction(user, input, clock = Date.now) {
           ...ids,
         )) {
           const details = JSON.parse(row.details || '{}');
+          for(const key of Object.keys(details)) if(prohibited(details[key]))delete details[key];
           result.people[row.id] = {
             ...details,
-            name: details.name || (hasContact(row.display_name) ? 'Viewer' : row.display_name),
+            name: details.name || (hasContact(row.display_name) ? 'Viewer' : prohibited(row.display_name) ? 'Viewer' : row.display_name),
             photo: row.photo,
             avatar: row.avatar_url,
             visible: !!row.visible,
@@ -396,6 +430,8 @@ export async function worldAction(user, input, clock = Date.now) {
 export async function cleanWorld(now = Date.now()) {
   await getAuthDb().batch(
     [
+      { sql: 'DELETE FROM auth_rate_limits WHERE expires_at<=?', args: [Math.floor(now/1000)] },
+      { sql: "DELETE FROM feedback WHERE (message LIKE '[World report] %' OR message LIKE '[IZO report] %') AND created_at<=?", args: [Math.floor((now-90*day)/1000)] },
       { sql: 'DELETE FROM world_messages WHERE expires_at<=?', args: [now] },
       {
         sql: "UPDATE world_requests SET status='Expired' WHERE status='Pending' AND post IN (SELECT id FROM world_posts WHERE expires_at<=?)",

@@ -146,54 +146,13 @@ async function api(data: object, signal?: AbortSignal) {
   return res.json();
 }
 
-const engagementPrompts = new Set<string>();
-
-async function syncEngagement(account: string) {
-  if (!account || !allowed() || document.hidden) return;
-
-  const key = 'inflix-engagement-choice:' + account;
-
-  if (engagementPrompts.has(account)) return;
-  engagementPrompts.add(account);
-
-  try {
-    if (localStorage.getItem(key)) return;
-
-    const preference = await api({
-      action: 'push-engagement',
-      account,
-    });
-
-    if (preference.enabled) {
-      localStorage.setItem(key, '1');
-      return;
-    }
-
-    if (!allowed() || document.hidden) return;
-
-    const enabled = window.confirm(
-      'Want occasional hangout reminders from INFLIX? ' +
-      'Get up to two daily notifications with ideas for watching ' +
-      'and meeting new people. Your regular notifications stay unchanged.'
-    );
-
-    await api({
-      action: 'push-engagement',
-      account,
-      enabled,
-    });
-
-    localStorage.setItem(key, enabled ? '1' : '0');
-  } finally {
-    engagementPrompts.delete(account);
-  }
-}
+const deviceZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 export const roomPushActive = () => registered && allowed();
 export const alertsMuted = muted;
 let registered = false;
 let registration = Promise.resolve();
-async function sync(code: string | undefined, token: string) {
+async function sync(code: string | undefined, token: string, timeZone: string) {
   if (!navigator.serviceWorker || !window.PushManager) return;
   if (muted()) {
     registered = false;
@@ -233,7 +192,7 @@ async function sync(code: string | undefined, token: string) {
         (n) => n.toString(16).padStart(2, '0'),
       ).join('')
     : null;
-  await api({ action: 'push-register', subscription, device, roomKey });
+  await api({ action: 'push-register', subscription, device, roomKey, timeZone });
   registered = !!code;
 }
 
@@ -275,22 +234,26 @@ export function useAlerts(
   useEffect(() => {
     let retry: number,
       disposed = false;
+    let syncedZone: string | undefined;
     const update = () => {
       clearTimeout(retry);
       registration = registration.then(async () => {
         if (disposed) return;
         try {
-          await sync(code, token);
-          if (!disposed && account && allowed()) {
-            void syncEngagement(account).catch(() => {});
-          }
+          const zone = deviceZone();
+          await sync(code, token, zone);
+          syncedZone = zone;
         } catch {
           registered = false;
           if (!disposed && allowed()) retry = window.setTimeout(update, 60000);
         }
       });
     };
+    const checkZone = () => {
+      if (!document.hidden && allowed() && syncedZone !== deviceZone()) update();
+    };
     update();
+    document.addEventListener('visibilitychange', checkZone);
     window.addEventListener(changed, update);
     window.addEventListener('online', update);
     window.addEventListener('pointerdown', unlock);
@@ -300,6 +263,7 @@ export function useAlerts(
       disposed = true;
       registered = false;
       clearTimeout(retry);
+      document.removeEventListener('visibilitychange', checkZone);
       window.removeEventListener(changed, update);
       window.removeEventListener('online', update);
       window.removeEventListener('pointerdown', unlock);

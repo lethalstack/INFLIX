@@ -16,7 +16,7 @@ const sql = (sql, ...args) => getAuthDb().execute({ sql, args });
 const opt = (user, category, enabled = true) =>
   preferences(user, { category, enabled }, now - day * 8);
 const post = {
-  action: 'save',
+  action: 'save', acceptTerms:true,
   title: 'Jersey <b>',
   genre: 'Action',
   language: 'English',

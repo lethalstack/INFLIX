@@ -18,6 +18,7 @@ WITH settings AS (
  SELECT s.*,p.title,p.id,p.created_at,p.owner FROM settings s JOIN world_posts p
  ON s.user<>p.owner AND p.closed=0 AND p.expires_at>:now AND p.created_at>=s.since
  WHERE s.category IN ('posts','friends','digest')
+ AND NOT EXISTS(SELECT 1 FROM world_blocks WHERE p.owner IN(blocker,blocked) AND s.user IN(blocker,blocked))
  AND NOT EXISTS(SELECT 1 FROM world_hidden h WHERE h.user=s.user AND h.post=p.id)
 ), events AS (
  SELECT user,category,'room:'||m.id AS event,'' AS title,m.created_at AS at,0 AS priority

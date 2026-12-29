@@ -1518,6 +1518,18 @@ const switchAiMode = () => {
                       <>
                         <FormattedMessage text={message.text} sources={message.sources} allowLinks />
                         {message.analysis && renderReport(message.analysis)}
+                        {message.id && <button type="button" style={{fontSize:12,opacity:.8}} onClick={async()=>{
+                          if(!window.confirm('Send this IZO response to the INFLIX team for review?'))return;
+                          const body=new FormData();
+                          body.append('mode',mode);
+                          body.append('reportId',message.id!);
+                          try {
+                            const res=await fetch('/api/ai/respond',{method:'POST',body,headers:{
+                              'X-INFLIX-Room-Code':roomCode,'X-INFLIX-Participant-Id':identity.id,'X-INFLIX-Participant-Token':identity.token}});
+                            if(!res.ok||!(await res.json()).ok)throw Error();
+                            window.alert('Response reported.');
+                          }catch{window.alert('Could not send report. Try again.')}
+                        }}>Report response</button>}
                         {!message.analysis && message.sources && message.sources.length > 0 && renderResearchSources(message.sources)}
                         {!message.analysis &&
                           message.suggestedQuestions &&

@@ -63,7 +63,16 @@ for (const mobile of [false, true]) {
       await page.getByRole('button', {name:'Account menu'}).click();
       await page.getByRole('menuitem', {name:'Settings'}).click();
     }
-    await settings.getByRole('button', { name: 'Log out' }).click();
+    for (const tab of ['Theme','Change name','Notifications']) {
+      await settings.locator('nav').getByRole('button',{name:tab,exact:true}).click();
+      await expect(settings.getByText('Delete account',{exact:true})).toHaveCount(0);
+    }
+    await settings.locator('nav').getByRole('button', {name:'Log out'}).click();
+    await expect(settings.locator('nav button')).toHaveCount(4);
+    await settings.getByRole('button',{name:'Delete account'}).click();
+    await expect(settings.getByRole('link',{name:'Delete',exact:true})).toHaveAttribute('href','/delete-account');
+    await expect(settings.getByText(/Are you sure you want to delete/)).toBeVisible();
+    await settings.getByRole('button',{name:'Cancel'}).click();
     await page.getByRole('button', { name: 'Stay a little longer' }).click();
     await page.getByRole('button', { name: 'Account menu' }).click();
     await page.getByRole('menuitem', { name: 'Leave room' }).click();

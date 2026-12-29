@@ -17,7 +17,7 @@ test('World: ownership, isolated pairs, hide, expiry and reconnection', async (t
     });
   let now = 1000;
   const act = (user, action, id = '', data = {}) =>
-    worldAction(user, { action, id, ...data }, () => now);
+    worldAction(user, { acceptTerms:true, action, id, ...data }, () => now);
   const view = (user, section, id) => act(user, 'view', id, { section, sent: user !== 'a' });
   const post = { title: 'Moon', genre: 'Drama', language: 'English', invitation: 'Tonight?' };
   await assert.rejects(act('a', 'save', '', { ...post, invitation: 'x'.repeat(201) }));

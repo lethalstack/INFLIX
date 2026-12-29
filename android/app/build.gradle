@@ -50,7 +50,18 @@ def twaManifest = [
     orientation: 'default',
 ]
 
+def uploadFile = System.getenv('INFLIX_UPLOAD_STORE')
 android {
+    signingConfigs {
+        if (uploadFile) {
+            upload {
+                storeFile file(uploadFile)
+                storePassword System.getenv('INFLIX_UPLOAD_STORE_PASSWORD')
+                keyAlias System.getenv('INFLIX_UPLOAD_ALIAS')
+                keyPassword System.getenv('INFLIX_UPLOAD_KEY_PASSWORD')
+            }
+        }
+    }
     compileSdkVersion 36
     namespace "live.inflix.app"
     defaultConfig {
@@ -152,6 +163,7 @@ android {
     }
     buildTypes {
         release {
+            if (uploadFile) signingConfig signingConfigs.upload
             minifyEnabled true
         }
     }

@@ -1,3 +1,4 @@
+import DeleteAccount from './DeleteAccount';
 import { SiteHeader } from './SiteHeader';
 import { trackHeader } from './siteScroll';
 import { SiteFooter } from './SiteFooter';
@@ -5,10 +6,20 @@ import { useEffect } from 'react';
 import { ArrowUp, Cookie, FileText, ShieldCheck } from 'lucide-react';
 import LicenseList from './LicenseList';
 import CopyrightReport from './CopyrightReport';
-import FeedbackWidget from './FeedbackWidget';
+import { MessageCircle } from 'lucide-react';
 import './LegalPage.css';
 
 const pages = {
+  'delete-account': {
+    title: 'Delete your INFLIX account',
+    icon: ShieldCheck,
+    intro: 'This is permanent. To take a break, sign out instead.',
+    sections: [
+      ['Confirm your identity', 'Sign in here with your INFLIX account. We require a sign-in within the last ten minutes. Check the email below and type DELETE to confirm. You can do this in a browser without installing the app.'],
+      ['What gets deleted', 'We delete your login, sign-in sessions, World profile, posts, requests, connections and their message threads, notification preferences and linked subscriptions. Account-linked private IZO history and files are queued for cleanup.'],
+      ['What may remain', 'Room activity, shared files and older guest or device-based IZO chats are tied to a room identity and can remain until room cleanup. Other people may have saved copies. We keep World and IZO reports for up to 90 days plus the next cleanup run to investigate abuse. Contact us for help with those records.']
+    ],
+  },
   licenses: {
     title: 'Open-source licenses',
     icon: FileText,
@@ -51,7 +62,7 @@ const pages = {
       ],
       [
         'Community standards',
-        'Do not harass, threaten, impersonate or exploit others. Do not share illegal material, intimate images without consent, sexual content involving minors or anyone’s private details without permission. Spam, scams, malicious links, automated abuse and interference with the service are prohibited.',
+        'Do not publish pornography, groom or sexually exploit children, promote hatred or violence, harass, threaten, impersonate or exploit others. Do not share illegal material, intimate images without consent, sexual content involving minors or anyone’s private details without permission. Spam, scams, malicious links, automated abuse and interference with the service are prohibited.',
       ],
       [
         'Using IZO',
@@ -59,7 +70,7 @@ const pages = {
       ],
       [
         'Reports and restrictions',
-        'Use Feedback below to report abuse or a rights concern. Identify the affected material, where it appeared and how we can contact you. We may remove content, restrict features or suspend access to address abuse, protect users or meet legal obligations. You can ask for a review through Feedback.',
+        'Use Report in World or IZO to send the reported content to our team for review. Use the Contact us link below to report abuse or a rights concern. Identify the affected material, where it appeared and how we can contact you. We may remove content, restrict features or suspend access to address abuse, protect users or meet legal obligations. You can ask for a review through the contact page.',
       ],
       [
         'Availability and responsibility',
@@ -67,7 +78,7 @@ const pages = {
       ],
       [
         'Leaving and changes',
-        'You can stop using INFLIX at any time. Leaving a room or signing out does not delete your account. Use Feedback for account requests. We may revise these terms as features change. We will update the date on this page and provide additional notice when required.',
+        'You can stop using INFLIX at any time. Leaving a room or signing out does not delete your account. Visit /delete-account to permanently delete your account. We may revise these terms as features change. We will update the date on this page and provide additional notice when required.',
       ],
     ],
   },
@@ -83,7 +94,7 @@ const pages = {
       ],
       [
         'What a room shares',
-        'Participants can see your room name, profile image, presence, shared messages, reactions, queue items and playback changes. When you enable your microphone, camera or screen sharing, other participants receive that media. They may save what they see or hear. Stop sharing before opening private content.',
+        'Files uploaded for playback use public storage links. Anyone with the link may access them. Removal from the queue or closing the room triggers cleanup, with a daily sweep for uploads over 24 hours old. Participants can see your room name, profile image, presence, shared messages, reactions, queue items and playback changes. When you enable your microphone, camera or screen sharing, other participants receive that media. They may save what they see or hear. Stop sharing before opening private content.',
       ],
       [
         'Direct connections',
@@ -95,15 +106,15 @@ const pages = {
       ],
       [
         'Notifications',
-        'With permission, INFLIX uses your browser push subscription to deliver public watch invitations, room alerts and private message alerts. If you share online status, accepted connections can receive an alert when you come online. Public titles and sender names may appear on your lock screen. We associate a device identifier with your current session and room, and remove inactive subscriptions after 90 days. You can mute alerts from the account menu or revoke permission in your browser.',
+        'We use your email for account security and recovery. Optional messages about World activity, invitations, weekly summaries and offers are managed in Notifications. Resend processes delivery. With permission, INFLIX uses your browser push subscription to deliver public watch invitations, room alerts and private message alerts. We use your device time zone to schedule up to two daily hangout reminders for signed-in users. If you share online status, accepted connections can receive an alert when you come online. Public titles and sender names may appear on your lock screen. We associate a device identifier with your current session and room, and remove inactive subscriptions after 90 days. You can mute alerts in Settings under Notifications or revoke permission in your browser.',
       ],
       [
         'IZO conversations',
-        'Private AI keeps your conversation out of the shared room chat. Room AI shares it with room participants. INFLIX processes prompts, conversation context and attachments to generate and restore replies. Depending on the request, configured AI providers such as Groq, Cloudflare or OpenRouter may process this content. Search queries may go to Tavily. Avoid submitting secrets or personal data about others.',
+        'Private AI keeps your conversation out of the shared room chat. Room AI shares it with room participants. INFLIX processes prompts, conversation context and attachments to generate and restore replies. Depending on the request, configured AI providers such as Groq, Cloudflare or OpenRouter may process this content. Search queries may go to Tavily. Reporting a response sends its text and associated analysis or sources to our team. We keep World and IZO reports for abuse review for 90 days, then remove them on the next cleanup run. Avoid submitting secrets or personal data about others.',
       ],
       [
-        'Operations and feedback',
-        'We use connection records, IP addresses and technical events to deliver the service, troubleshoot errors and limit abuse. We use Vercel Analytics to understand site usage. Feedback includes your selected category, message and any contact details you provide. Feedback can be stored and forwarded to the team by email.',
+        'Operations and support',
+        'We use connection records, IP addresses and technical events to deliver the service, troubleshoot errors and limit abuse. We use Vercel Analytics to understand site usage. Support requests include your selected category, message and any contact details you provide. Requests can be stored and forwarded to the team by email.',
       ],
       [
         'Service providers',
@@ -111,15 +122,15 @@ const pages = {
       ],
       [
         'How long data lasts',
-        'World invitations and direct messages expire from active view after 24 hours. Cleanup runs separately, and request history can remain. Room and IZO data have separate session and cleanup periods. Account records, feedback and security records may remain after you leave a room. Clearing browser storage does not erase server records or copies other people saved.',
+        'World invitations and direct messages expire from active view after 24 hours. Cleanup runs separately, and request history can remain. Room and IZO data have separate session and cleanup periods. Account records, support tickets and security records may remain after you leave a room. Clearing browser storage does not erase server records or copies other people saved.',
       ],
       [
         'Your choices and requests',
-        'You can control device permissions in your browser and manage storage through the Cookie Policy. Use Feedback below to request access, correction, deletion or a copy of your data, or to raise an objection. Include a reply address. We may need to verify your identity. Depending on where you live, you may also contact your local privacy authority.',
+        'Visit /delete-account to delete your login, World data and linked notification preferences. Linked private IZO history is queued for cleanup. Shared room data and older participant-based chats expire separately. You can control device permissions in your browser and manage storage through the Cookie Policy. Use the Contact us link below to request access, correction, deletion or a copy of your data, or to raise an objection. Include a reply address. We may need to verify your identity. Depending on where you live, you may also contact your local privacy authority.',
       ],
       [
         'Children and updates',
-        'If you believe a child has shared personal information without appropriate permission, contact us through Feedback so the team can investigate. We will revise this page as our practices change and update the date above.',
+        'If you believe a child has shared personal information without appropriate permission, contact us through the contact page so the team can investigate. We will revise this page as our practices change and update the date above.',
       ],
     ],
   },
@@ -155,7 +166,7 @@ const pages = {
       ],
       [
         'Questions and updates',
-        'For information about data stored on our servers, read the Privacy Policy. If you notice unexpected storage, use Feedback below and include the browser and feature involved. Never send a cookie value, session token or verification code. We update this page when storage practices change.',
+        'For information about data stored on our servers, read the Privacy Policy. If you notice unexpected storage, use the Contact us link below and include the browser and feature involved. Never send a cookie value, session token or verification code. We update this page when storage practices change.',
       ],
     ],
   },
@@ -178,7 +189,7 @@ export function LegalPage({ page }: { page: Page }) {
     <div className="legal-page" id="top">
       <main>
         <div className="legal-date">
-          <Icon size={17} /> {page === 'licenses' ? 'Acknowledgments' : page === 'copyright' ? 'INFLIX Support' : 'Updated 26 December 2026'}
+          <Icon size={17} /> {page === 'licenses' ? 'Acknowledgments' : page === 'copyright' || page === 'delete-account' ? 'INFLIX Support' : 'Updated 26 December 2026'}
         </div>
         <h1>{title}</h1>
         <p className="legal-intro">{intro}</p>
@@ -198,13 +209,15 @@ export function LegalPage({ page }: { page: Page }) {
                 <p>{text}</p>
               </section>
             ))}
+            {page === 'delete-account' && <DeleteAccount />}
+            {page === 'privacy' && <a href="/delete-account">Delete your INFLIX account</a>}
             {page === 'copyright' && <CopyrightReport />}
             {page === 'terms' && <section>
               <a href="/copyright">Report copyright infringement</a>
               <a href="/licenses">Third-party license notices</a>
             </section>}
             <footer>
-              <FeedbackWidget inline />
+              <a className="legal-contact" href="/contact"><MessageCircle size={17} />Contact us</a>
               <a href="#top">
                 Back to top <ArrowUp size={15} />
               </a>

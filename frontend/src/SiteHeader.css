@@ -107,3 +107,12 @@ html:has(.site-bar) {
     transition: none;
   }
 }
+.site-bar .site-account.signed-in {
+  width: 34px;
+  min-height: 34px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  overflow: hidden;
+  background: #282930;
+}
+.site-account img { object-fit: cover; }

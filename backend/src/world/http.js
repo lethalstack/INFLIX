@@ -19,6 +19,7 @@ export async function worldHandler(req, res, { defer } = {}) {
     ) {
       await ensureAuthSchema();
       await cleanWorld();
+      await (await import('../auth/delete.js')).drainDeletionWork(req.app?.locals?.aiSessions);
       return res.json({ ok: true });
     }
     if (req.method !== 'POST' || !isAllowedAuthOrigin(req))
@@ -71,6 +72,7 @@ export function scheduleWorldCleanup() {
     () =>
       ensureAuthSchema()
         .then(() => cleanWorld())
+        .then(async () => (await import('../auth/delete.js')).drainDeletionWork())
         .catch(() => console.error('World cleanup failed')),
     300000,
   ).unref();

@@ -15,7 +15,7 @@ export function SiteHeader(): React.ReactElement {
         <a className="site-room" href="/create">
           Create a room <ArrowUpRight size={15} strokeWidth={2.2} aria-hidden="true" />
         </a>
-        <a href="/#signup">Sign up</a>
+        <a className="site-account" href="/">Home</a>
       </nav>
     </header>
   );

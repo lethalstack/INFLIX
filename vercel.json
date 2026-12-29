@@ -28,6 +28,7 @@
     }
   ],
   "rewrites": [
+    { "source": "/delete-account", "destination": "/" },
     {
       "source": "/create",
       "destination": "/"

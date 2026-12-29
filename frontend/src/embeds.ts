@@ -4,7 +4,7 @@
 import { YT_STATE, type YouTubeEngine } from './youtube';
 
 export type Embed = {
-  site: 'vimeo' | 'facebook' | 'twitch' | 'xvideos' | 'redtube' | 'sunporno' | 'dailymotion' | 'rumble';
+  site: 'vimeo' | 'facebook' | 'twitch' | 'dailymotion' | 'rumble';
   url: string;
 };
 
@@ -16,11 +16,7 @@ export type SyncedEmbed = {
 export function isSyncedEmbed(embed: Embed): embed is SyncedEmbed {
   return embed.site === 'vimeo' || embed.site === 'facebook' || embed.site === 'twitch';
 }
-export function isAdultEmbed(embed: Embed): boolean {
-  return embed.site === 'xvideos' ||
-    embed.site === 'redtube' ||
-    embed.site === 'sunporno';
-}
+
 
 type Status = 'idle' | 'playing' | 'buffering' | 'paused' | 'ended';
 // What each site's player has to do; the rest is the same for all of them.
@@ -99,38 +95,7 @@ export function embedFor(link: string): Embed | null {
 
 
   // Build dedicated player URLs using only the video ID from the pasted link.
-  if (host === 'redtube.com' || host === 'redtube.net' || host === 'embed.redtube.net') {
-    const id = host === 'embed.redtube.net'
-      ? url.searchParams.get('id')
-      : url.pathname.match(/^\/(\d+)\/?$/)?.[1];
-    if (id && /^\d+$/.test(id))
-      return { site: 'redtube', url: `https://embed.redtube.net/?id=${id}` };
-  }
-  if (host === 'sunporno.com') {
-    const id = url.pathname.match(/^\/(?:v|embed)\/(\d+)(?:\/|$)/)?.[1];
-    if (id)
-      return { site: 'sunporno', url: `https://www.sunporno.com/embed/${id}?skin=skin-done` };
-  }
 
-  // XVideos video pages and native iframe embeds
-  if (host === 'xvideos.com') {
-    const videoMatch = url.pathname.match(
-      /^\/video\.([a-z0-9]+)(?:\/|$)/i
-    );
-
-    const embedMatch = url.pathname.match(
-      /^\/embedframe\/([a-z0-9]+)\/?$/i
-    );
-
-    const videoId = videoMatch?.[1] ?? embedMatch?.[1];
-
-    if (videoId) {
-      return {
-        site: 'xvideos',
-        url: `https://www.xvideos.com/embedframe/${videoId}`,
-      };
-    }
-  }
 
 
   if (host === 'vimeo.com' && /^\/\d{6,}/.test(url.pathname))

@@ -4,7 +4,7 @@ import { partyReceipt, queueRoom } from './push.js';
 import recovery from '../../shared/roomRecovery.json' with { type: 'json' };
 import { prepareTheme, themeInfo, themeImage } from './roomTheme.js';
 import { roomReaction } from './reaction.js';
-import { queuePoster } from './queuePoster.js';
+import { prohibited } from './safety.js';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod/v3';
 import { deleteUploads, droppedUploads } from './uploads.js';
@@ -50,29 +50,13 @@ const mediaSchema = z.object({
       'Use an http or https media URL.',
     ),
   kind: z.enum(['video', 'audio']),
-  // Sent with an adult site: the host confirming everyone in the room is 18 or older.
-  adultConfirmed: z.boolean().optional(),
+
 });
-// Sites for adults only. They can't be kept in sync, so each viewer chooses to show them, and
-// only the host can add them.
-const ADULT_HOSTS = /(^|\.)(?:xvideos\.com|redtube\.(?:com|net)|sunporno\.com)\.?$/i;
-export function isAdultUrl(value) {
-  try {
-    return ADULT_HOSTS.test(new URL(value).hostname);
-  } catch {
-    return false;
-  }
-}
+
 export function roomMedia(room, by, data) {
-  const { adultConfirmed, ...fields } = mediaSchema.parse(data);
-  const adult = isAdultUrl(fields.url);
-  if (adult) {
-    if (!permitted(room, by, 'host'))
-      throw new Error('Only the host can add adult sites to the queue.');
-    if (!adultConfirmed)
-      throw new Error('Confirm that everyone in this room is 18 or older.');
-  }
-  return { ...fields, adult, id: randomUUID(), by };
+  const fields = mediaSchema.parse(data);
+  if (prohibited(fields.url)) throw new Error('This source is not supported.');
+  return { ...fields, id: randomUUID(), by };
 }
 
 // Sets up the peer-to-peer connection that streams such a file to someone watching. `role` is
@@ -545,7 +529,7 @@ export function attachRooms(
       const person = room.people.get(personId);
       io.to(room.code).emit('reaction', roomReaction(data, personId, person.name));
     });
-    event('media:poster', async (data) => queuePoster(await current(), data?.id));
+
     event('media:add', (data) => {
       const room = current('add');
       if (room.playlist.length >= 40) throw new Error('Your queue is full. Remove an item first.');

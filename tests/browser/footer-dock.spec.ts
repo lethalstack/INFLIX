@@ -9,13 +9,8 @@ for (const width of [390, 1440])
     });
     test('footer destinations', async ({ page }) => {
       await page.goto('/');
-      for (const id of ['izo', 'inflix-world']) {
-        await page
-          .locator('a[href="#' + id + '"]')
-          .last()
-          .click();
-        await expect(page.locator('#' + id)).toBeInViewport();
-      }
+      await expect(page.locator('footer a[href="/faq"]').last()).toBeVisible();
+      await expect(page.locator('footer a[href="#izo"]')).toHaveCount(0);
       for (const path of ['terms', 'privacy', 'cookies']) {
         await page.goto('/');
         const link = page.locator('a[href="/' + path + '"]').last();
@@ -28,8 +23,8 @@ for (const width of [390, 1440])
           width,
         );
         await page.locator('.legal-contact').click();
-        await expect(page.getByRole('dialog')).toBeVisible();
-        await page.getByRole('button', { name: 'Skip' }).click();
+        await expect(page).toHaveURL(/\/contact(?:\.html)?$/);
+        await expect(page.locator('form#contact')).toBeVisible();
       }
     });
     test('dock selection and upload controls', async ({ page }) => {

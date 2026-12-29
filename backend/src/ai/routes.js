@@ -1,3 +1,14 @@
+import { createHash } from 'node:crypto';
+import { ensureAuthSchema, getAuthDb } from '../database/db.js';
+import { unsafePrompt } from '../safety.js';
+
+// Guests keep their room identity. Different signed-in accounts on a shared
+// device must never share the same private history or deletion scope.
+function scopeId(req,mode){
+  if(mode!=='private'||!req.aiAccount)return req.aiParticipant.id;
+  const hex=createHash('sha256').update(JSON.stringify([req.aiAccount,req.aiParticipant.id,req.aiRoomCode])).digest('hex');
+  return [hex.slice(0,8),hex.slice(8,12),'4'+hex.slice(13,16),'8'+hex.slice(17,20),hex.slice(20,32)].join('-');
+}
 import {
   normalizeSuggestedQuestions,
 } from './suggestions.js';
@@ -77,6 +88,7 @@ export function createAiAuth(verifyRoomMember) {
             return res.status(401).json({ error: 'Your session has expired. Please sign in again.' });
           }
           user = session.user;
+          req.aiAccount=user.id;
         }
 
         const aiSessions = req.aiSessions || req.app?.locals?.aiSessions;
@@ -191,7 +203,7 @@ export async function aiSessionHandler(req, res) {
     const aiSessions = req.aiSessions || req.app?.locals?.aiSessions;
     if (!aiSessions) return res.status(503).json({ error: 'AI conversation storage is unavailable.' });
     const room = req.aiRoomCode;
-    const participant = req.aiParticipant.id;
+    const participant = scopeId(req,mode);
     const cursor = mode === 'shared' ? await ensureParticipantCursor(aiSessions, room, participant) : -1;
     const known = req.headers?.['x-izo-revision'];
     const prefix = cursor + ':';
@@ -339,6 +351,23 @@ async function handleTurn(req, res) {
   const mode = req.body?.mode === 'shared' ? 'shared' : 'private';
   const cleanQuestion = question || (req.file ? 'Describe and analyze this image in detail.' : '');
 
+  if (unsafePrompt(cleanQuestion)) return res.status(400).json({error:'IZO cannot help with that request.'});
+  if (req.body?.reportId) {
+    try {
+      const store=req.aiSessions || req.app?.locals?.aiSessions;
+      const participantId=scopeId(req,mode);
+      const roomCode=req.aiRoomCode;
+      const cursor=mode==='shared'?await ensureParticipantCursor(store,roomCode,participantId):-1;
+      const session=await store.getSession({roomCode,mode,participantId});
+      const item=session?.messages.find(m=>m.role==='assistant' && m.id===req.body.reportId && (m.sequence??0)>cursor);
+      if(!item)return res.status(404).json({error:'Response unavailable.'});
+      await ensureAuthSchema();
+      const id=createHash('sha256').update(JSON.stringify([roomCode,mode,item.id,participantId])).digest('hex');
+      await getAuthDb().execute({sql:"INSERT OR IGNORE INTO feedback(id,category,message,created_at) VALUES(?,'other',?,?)",
+        args:[id,'[IZO report] '+JSON.stringify({mode,id:item.id,text:item.content,analysis:item.analysis,sources:item.sources}).slice(0,6000),Math.floor(Date.now()/1000)]});
+      return res.json({ok:true});
+    }catch{return res.status(503).json({error:'Could not submit report.'})}
+  }
   if (!req.file && !cleanQuestion) {
     return res.status(400).json({ error: 'Please enter a message or upload an image.' });
   }
@@ -346,7 +375,7 @@ async function handleTurn(req, res) {
   const aiSessions = req.aiSessions || req.app?.locals?.aiSessions;
   if (!aiSessions) return res.status(503).json({ error: 'AI conversation storage is unavailable.' });
 
-  const participantId = req.aiParticipant.id;
+  const participantId = scopeId(req,mode);
   const roomCode = req.aiRoomCode;
   let cursor = -1;
   try {
@@ -382,6 +411,9 @@ async function handleTurn(req, res) {
     try {
       throwIfCancelled();
 
+      if(mode==='private' && req.aiAccount){
+        await getAuthDb().execute({sql:'INSERT INTO private_owners(account,room,participant,touched) VALUES(?,?,?,?) ON CONFLICT(room,participant) DO UPDATE SET touched=excluded.touched',args:[req.aiAccount,roomCode,participantId,Date.now()]});
+      }
       const session = await readConversation(aiSessions, roomCode, mode, participantId);
       throwIfCancelled();
       const visibleMessages = mode === 'shared'
@@ -390,7 +422,7 @@ async function handleTurn(req, res) {
       // Check after acquiring the session lock so concurrent retries see the committed turn.
       if (requestId) {
         const index = visibleMessages.messages.findIndex(message => message.role === 'user' &&
-          message.authorParticipantId === participantId && message.requestId === requestId);
+          message.authorParticipantId === req.aiParticipant.id && message.requestId === requestId);
         if (index >= 0) {
           const saved = visibleMessages.messages[index + 1];
           if (saved?.role !== 'assistant' || !saved.content?.trim() ||
@@ -465,7 +497,7 @@ async function handleTurn(req, res) {
           cleanQuestion,
           researchHistoryFromSession(
             visibleMessages,
-            participantId,
+            req.aiParticipant.id,
           ),
         );
 
@@ -542,15 +574,18 @@ async function handleTurn(req, res) {
             });
           },
           ...(transport ? {
-            onDelta: delta => transport.send('delta', {
-              content: delta,
-            }),
+            onDelta: (()=>{let tail='';return delta=>{
+              tail=(tail+delta).slice(-4096);
+              if(unsafePrompt(tail)) throw Error('Unsafe response');
+              return transport.send('delta',{content:delta});
+            }})(),
           } : {}),
         });
       }
 
       throwIfCancelled();
 
+      if (unsafePrompt(JSON.stringify([answer,analysis,sources,suggestedQuestions]))) throw new Error('Unsafe response');
       // Once persistence begins, finish the atomic turn even if the
       // client disconnects. Request-ID recovery can retrieve it later.
       stage = 'save';
@@ -560,7 +595,7 @@ async function handleTurn(req, res) {
         ...(mode === 'private' ? { participantId } : {}),
         userMessage: {
           requestId,
-          authorParticipantId: participantId,
+          authorParticipantId: req.aiParticipant.id,
           authorName: req.aiParticipant.name,
           role: 'user',
           content: cleanQuestion,
@@ -731,7 +766,7 @@ export async function aiAttachmentHandler(req, res) {
     const session = await aiSessions.getSession({
       roomCode: req.aiRoomCode,
       mode,
-      ...(mode === 'private' ? { participantId: req.aiParticipant.id } : {}),
+      ...(mode === 'private' ? { participantId: scopeId(req,mode) } : {}),
     });
     if (!session) return res.status(404).json({ error: 'Image not found.' });
 
@@ -767,7 +802,7 @@ export async function aiAttachmentHandler(req, res) {
     const result = await privateAttachments.retrieve({
       roomCode: req.aiRoomCode,
       mode,
-      participantId: mode === 'private' ? req.aiParticipant.id : null,
+      participantId: mode === 'private' ? scopeId(req,mode) : null,
       attachmentId,
     });
     if (!result || result.statusCode !== 200 || !result.stream) {

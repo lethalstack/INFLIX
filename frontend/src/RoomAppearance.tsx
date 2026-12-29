@@ -1,3 +1,4 @@
+import DeleteOption from './DeleteOption';
 import { AlertButton } from './Alerts';
 import EmailSettings from './EmailSettings';
 import { ButtonLoading } from './Loading';
@@ -478,23 +479,25 @@ function Settings({
             <section>
               <h3>Heading out?</h3>
               <p>You can come back with the same room link while the room is active.</p>
-              <footer>
-                <button disabled={busy} onClick={back}>
-                  Stay a little longer
-                </button>
-                <button
-                  className="appearance-primary"
-                  disabled={busy}
-                  onClick={() =>
-                    perform(async () => {
-                      await logout();
-                      close();
-                    })
-                  }
-                >
-                  Log out
-                </button>
-              </footer>
+              <DeleteOption busy={busy}>
+                <footer>
+                  <button disabled={busy} onClick={back}>
+                    Stay a little longer
+                  </button>
+                  <button
+                    className="appearance-primary"
+                    disabled={busy}
+                    onClick={() =>
+                      perform(async () => {
+                        await logout();
+                        close();
+                      })
+                    }
+                  >
+                    Log out
+                  </button>
+                </footer>
+              </DeleteOption>
             </section>
           )}
         </>
