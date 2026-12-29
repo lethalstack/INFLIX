@@ -103,18 +103,25 @@ async function serve(event, path) {
 self.addEventListener('push', event => {
   if (!event.data) return;
   const { kind, title, body, id } = event.data.json();
-  if (!['post', 'direct', 'room', 'online', 'party'].includes(kind) || !title || !body) return;
+  if (!['post', 'direct', 'room', 'online', 'party', 'engagement'].includes(kind) || !title || !body) return;
   event.waitUntil((async () => {
     const pages = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     const visible = pages.find(p => p.visibilityState === 'visible' &&
       (kind !== 'room' || new URL(p.url).pathname.startsWith('/room/')));
     if (visible) {
+      if (kind === 'engagement') return;
       visible.postMessage({ type: 'inflix-alert', kind, title, body });
       return;
     }
     const tag = kind === 'post' ? 'post-' + id : 'inflix-' + kind;
     await self.registration.showNotification(title, {
-      body, tag, renotify: true, icon: '/icon-192.png', data: { kind: kind === 'online' || kind === 'party' ? 'direct' : kind },
+      body, tag, renotify: true, icon: '/icon-192.png', data: {
+        kind: kind === 'engagement'
+          ? 'post'
+          : kind === 'online' || kind === 'party'
+            ? 'direct'
+            : kind
+      },
     });
   })());
 });

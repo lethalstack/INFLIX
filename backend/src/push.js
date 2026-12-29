@@ -1,6 +1,8 @@
 import { movieCopy, onlineCopy, onlineVariant } from './pushCopy.js';
 import { hashAuthToken } from './auth/services/security.js';
 import webPush from 'web-push';
+import { engagementCopy } from './pushEngagementCopy.js';
+import { scheduleEngagement, canDeliverEngagement, engagementWindow } from './pushEngagement.js';
 import { createHash } from 'node:crypto';
 import { z } from 'zod/v3';
 import { ensureAuthSchema, getAuthDb } from './database/db.js';
@@ -224,7 +226,16 @@ async function deliver(job, send) {
     job.device,
   );
   if (!device) return;
-  if (event.kind === 'online' || event.kind === 'party') {
+  if (event.kind === 'engagement') {
+    if (device.account !== event.account ||
+        job.expires <= Date.now() ||
+        engagementWindow()?.period !== event.period ||
+        !(await canDeliverEngagement(device.account))) return;
+
+    Object.assign(event, engagementCopy(event.period, job.device));
+    delete event.account;
+    delete event.period;
+  } else if (event.kind === 'online' || event.kind === 'party') {
     const {
       rows: [friend],
     } = await run(
@@ -288,7 +299,7 @@ async function deliver(job, send) {
   try {
     await send(subscription, JSON.stringify(event), {
       TTL: Math.max(1, Math.ceil((job.expires - Date.now()) / 1000)),
-      urgency: event.kind === 'post' ? 'normal' : 'high',
+      urgency: ['post', 'engagement'].includes(event.kind) ? 'normal' : 'high',
       timeout: 8000,
       vapidDetails: {
         subject: process.env.VAPID_SUBJECT,
@@ -321,7 +332,8 @@ export async function deliverBatch(send = webPush.sendNotification.bind(webPush)
       try {
         if (job.expires > now) await deliver(job, send);
       } catch {
-        if (job.attempts < 5) {
+        if (job.attempts < 5 &&
+            !job.event.startsWith('engagement:')) {
           await run(
             'UPDATE push_jobs SET due=? WHERE id=?',
             now + 1000 * 2 ** job.attempts,
@@ -376,6 +388,23 @@ export function startPush() {
       .catch(() => console.warn('World reminder scan unavailable'));
   setInterval(reminders, 60000).unref();
   void reminders();
+
+  let engagementRunning = false;
+  const engagement = async () => {
+    if (engagementRunning) return;
+    engagementRunning = true;
+    try {
+      await ensureAuthSchema();
+      if (await scheduleEngagement()) await wakePush();
+    } catch {
+      console.warn('Push engagement scan unavailable');
+    } finally {
+      engagementRunning = false;
+    }
+  };
+  setInterval(engagement, 60000).unref();
+  void engagement();
+
   setInterval(
     () =>
       run('DELETE FROM push_devices WHERE updated<?', Date.now() - 90 * 86400000).catch(() => {}),

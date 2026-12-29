@@ -146,6 +146,49 @@ async function api(data: object, signal?: AbortSignal) {
   return res.json();
 }
 
+const engagementPrompts = new Set<string>();
+
+async function syncEngagement(account: string) {
+  if (!account || !allowed() || document.hidden) return;
+
+  const key = 'inflix-engagement-choice:' + account;
+
+  if (engagementPrompts.has(account)) return;
+  engagementPrompts.add(account);
+
+  try {
+    if (localStorage.getItem(key)) return;
+
+    const preference = await api({
+      action: 'push-engagement',
+      account,
+    });
+
+    if (preference.enabled) {
+      localStorage.setItem(key, '1');
+      return;
+    }
+
+    if (!allowed() || document.hidden) return;
+
+    const enabled = window.confirm(
+      'Want occasional hangout reminders from INFLIX? ' +
+      'Get up to two daily notifications with ideas for watching ' +
+      'and meeting new people. Your regular notifications stay unchanged.'
+    );
+
+    await api({
+      action: 'push-engagement',
+      account,
+      enabled,
+    });
+
+    localStorage.setItem(key, enabled ? '1' : '0');
+  } finally {
+    engagementPrompts.delete(account);
+  }
+}
+
 export const roomPushActive = () => registered && allowed();
 export const alertsMuted = muted;
 let registered = false;
@@ -238,6 +281,9 @@ export function useAlerts(
         if (disposed) return;
         try {
           await sync(code, token);
+          if (!disposed && account && allowed()) {
+            void syncEngagement(account).catch(() => {});
+          }
         } catch {
           registered = false;
           if (!disposed && allowed()) retry = window.setTimeout(update, 60000);

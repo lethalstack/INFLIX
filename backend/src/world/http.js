@@ -1,5 +1,6 @@
 import { pushKey, registerPush, startPush, wakePush } from '../push.js';
 import { streamWorld, notifyWorld } from './live.js';
+import { engagementPreference } from '../pushEngagement.js';
 import { lookupPosters } from './posters.js';
 import { ensureAuthSchema } from '../database/db.js';
 import { readSessionCookie } from '../auth/cookies.js';
@@ -41,6 +42,12 @@ export async function worldHandler(req, res, { defer } = {}) {
     }
     const { action, section, title } = req.body;
     const user = session.user.id;
+    if (action === 'push-engagement') {
+      const enabled = req.body.enabled;
+      if (enabled !== undefined && typeof enabled !== 'boolean')
+        return res.status(400).json({ error: 'Invalid preference.' });
+      return res.json(await engagementPreference(user, enabled));
+    }
     if (action === 'listen') return streamWorld(res, user, section);
     if (action === 'posters') return res.json({ items: await lookupPosters(title) });
     const { audience, ...result } = await worldAction(user, req.body);
