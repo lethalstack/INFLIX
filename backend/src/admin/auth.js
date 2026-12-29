@@ -78,6 +78,8 @@ export async function login(
     return deny(
       'google_identity_validation: ' + JSON.stringify({
         emailMatches: user?.email === owner,
+        receivedEmail: user?.email === owner ? '[matches]' : user?.email,
+        expectedEmail: owner,
         emailVerified: user?.email_verified === true,
         subjectPresent: !!user?.sub,
         noncePresent: !!user?.nonce,
