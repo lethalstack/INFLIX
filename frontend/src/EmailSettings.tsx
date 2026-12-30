@@ -58,10 +58,6 @@ export default function EmailSettings({ account }: { account: string }) {
           onChange={(e) => void toggle(e.target.checked)}
         />
       </label>
-      <p>
-        Posts, invitations, friends coming online and weekly highlights or hangout reminders. At
-        most one update every 24 hours.
-      </p>
       {status === 'error' && (
         <p role="alert">
           Couldn’t confirm email settings.{' '}

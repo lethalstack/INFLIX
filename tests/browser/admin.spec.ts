@@ -105,6 +105,11 @@ for (const width of [320, 375, 768, 1440]) {
         const suspend = page.getByRole('button', { name: 'Suspend World access' });
         await expect(suspend).toBeVisible();
         expect((await suspend.boundingBox())!.height).toBeLessThan(44);
+        await suspend.click();
+        const confirmation = page.getByRole('dialog');
+        await expect(confirmation.getByText('Suspend World access?')).toBeVisible();
+        await confirmation.getByRole('button', {name: 'Cancel'}).click();
+        expect(changes).toBe(0);
       }
       expect(await page.evaluate(() => document.body.scrollWidth)).toBeLessThanOrEqual(width);
     }

@@ -1,3 +1,4 @@
+import { discovery } from './youtube.js';
 import {enabled,visit,trackState} from './admin/metrics.js';
 import { memberMessage } from './roomMessages.js';
 import { attachMediaRelay } from './mediaRelay.js';
@@ -53,6 +54,27 @@ const mediaSchema = z.object({
   kind: z.enum(['video', 'audio']),
 
 });
+
+export function playDiscovery(room, by, data) {
+  if (screenOwner(room)) throw new Error('Stop sharing before changing the video.');
+  const { video, title, after } = z.object({
+    video: z.string().regex(/^[\w-]{11}$/),
+    title: z.string().max(100),
+    after: z.object({ id: z.string(), revision: z.number() }).optional(),
+  }).parse(data);
+  if (after && (room.hostId !== by || room.currentId !== after.id ||
+      room.playlist.at(-1)?.id !== after.id || room.playback.playing ||
+      room.playback.updatedAt !== after.revision)) throw new Error('Autoplay cancelled. The room changed.');
+  const url = 'https://www.youtube.com/watch?v=' + video;
+  let item = room.playlist.find(m => m.url === url);
+  if (!item) {
+    if (room.playlist.length >= 40) throw new Error('Your queue is full. Remove an item first.');
+    item = roomMedia(room, by, { url, title, kind: 'video' });
+    room.playlist.push(item);
+  }
+  room.currentId = item.id;
+  room.playback = { position: 0, playing: true, rate: 1, updatedAt: Date.now() };
+}
 
 export function roomMedia(room, by, data) {
   const fields = mediaSchema.parse(data);
@@ -207,6 +229,7 @@ export function attachRooms(
     ...room,
     metricId: undefined,
     supportsThemes: true,
+    supportsYouTube: true,
     theme: themeInfo(room),
     messages: full ? room.messages : room.messages.slice(-STATE_MESSAGES),
     messageRotation: undefined,
@@ -547,6 +570,16 @@ export function attachRooms(
       io.to(room.code).emit('reaction', roomReaction(data, personId, person.name));
     });
 
+    const discover = discovery();
+    event('youtube:browse', async data => {
+      await current();
+      return discover(data);
+    });
+    event('youtube:play', data => {
+      const room = current('control');
+      playDiscovery(room, socket.data.personId, data);
+      broadcast(room);
+    });
     event('media:add', (data) => {
       const room = current('add');
       if (room.playlist.length >= 40) throw new Error('Your queue is full. Remove an item first.');

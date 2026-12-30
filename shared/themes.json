@@ -51,13 +51,10 @@
     "Forest": "#0B1410",
     "Rose": "#1A0B14"
   },
-  "Cinematic & Visual": {
-    "Ember Harbor": "harbor",
-    "City Night": "city",
-    "Mountain Night": "mountain",
-    "Glacial Orbit": "glacier",
-    "Abstract Artwork": "abstract",
-    "Dusk Signal": "dunes"
+  "Paintings": {
+    "Kerala Blue Hour": "backwaters",
+    "Riviera at Dusk": "riviera",
+    "Monastery in the Mist": "monastery"
   },
   "Live": {
     "Milky Way": "stardust",

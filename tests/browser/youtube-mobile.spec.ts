@@ -19,6 +19,7 @@ async function mobileYouTube(page: Page, blocked = false, startupMs = 4500) {
           started = false;
           timer: any;
           constructor(element: HTMLElement, options: any) {
+            (window as any).__finishClip = () => this.emit(0);
             this.events = options.events;
             element.textContent = 'YouTube timing fixture';
             setTimeout(() => this.events.onReady(), 0);
@@ -228,4 +229,37 @@ test('foreground immediately restarts a suspended YouTube buffer but respects pa
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await page.waitForTimeout(900);
   expect(await read(page)).toMatchObject({ state: 2, plays: before.plays + 1 });
+});
+
+test('YouTube autoplay is opt-in and a host can cancel or continue', async ({ page }) => {
+  await hostRoom(page);
+  await page.evaluate(async () => {
+    const path = '/src/lib.ts';
+    const { socket } = await import(path);
+    const emit = socket.emitWithAck.bind(socket);
+    socket.emitWithAck = (name: string, ...args: unknown[]) =>
+      name === 'youtube:browse'
+        ? Promise.resolve({ ok: true, items: [{ id: 'abcdefghijk', title: 'Second video',
+            channel: 'Studio', duration: 'PT2M', live: false }] })
+        : emit(name, ...args);
+  });
+  const end = () => page.evaluate(() => (window as any).__finishClip());
+  const resume = async () => {
+    await page.getByRole('button', { name: 'Play for everyone', exact: true }).last().click();
+    await expect.poll(async () => (await read(page)).state).toBe(1);
+  };
+  await end();
+  await expect(page.locator('.yt-next')).toHaveCount(0);
+  await page.locator('.yt-tabs button').last().click();
+  const toggle = page.getByRole('switch', { name: 'Autoplay' });
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await toggle.click();
+  await resume();
+  await end();
+  await page.locator('.yt-next button').click();
+  await expect(page.locator('.yt-next')).toHaveCount(0);
+  await resume();
+  await end();
+  await expect(page.locator('.yt-next')).toContainText('Second video');
+  await expect(page.locator('.yt-tabs')).toContainText('Queue (2)');
 });

@@ -11,6 +11,9 @@ import { readFileSync } from 'node:fs';
 
 export default defineConfig(({ command }) => ({
   root: 'frontend',
+  // Keep test builds separate even when workspaces share node_modules.
+  cacheDir: process.env.PLAYWRIGHT_TEST ? '.vite-tests' : '.vite-dev',
+  resolve: { dedupe: ['react', 'react-dom'] },
   plugins: [react(), {
     name: 'inflix-startup',
     transformIndexHtml(html) {

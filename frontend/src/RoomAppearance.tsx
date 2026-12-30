@@ -10,7 +10,7 @@ import {
   Grid2X2,
   Layers,
   Orbit,
-  Film,
+  Paintbrush,
   ImagePlus,
   Sparkles,
   Moon,
@@ -31,7 +31,7 @@ import type { Room } from './types';
 import './RoomAppearance.css';
 
 const groups: Record<string, Record<string, string>> = { ...catalog, 'Custom Upload': {} };
-const icons = [Moon, Grid2X2, Layers, Orbit, Circle, Film, Sparkles, ImagePlus];
+const icons = [Moon, Grid2X2, Layers, Orbit, Circle, Paintbrush, Sparkles, ImagePlus];
 const entries = Object.entries(groups);
 const values = new Map(entries.flatMap(([, group]) => Object.entries(group)));
 const original = { name: 'default' };

@@ -319,6 +319,7 @@ dialog::backdrop {
   padding: 10px;
 }
 .gate {
+  grid-template-columns: minmax(0, 420px);
   min-height: 100dvh;
   place-content: center;
   justify-items: center;
@@ -1139,3 +1140,47 @@ dialog textarea {
 }
 dialog textarea:focus { outline: 1px solid #ff3854; }
 .case footer { flex-wrap: wrap; }
+
+.gate .googleSignIn:not([hidden]) {
+  display: flex;
+  justify-content: center;
+  width: min(300px, 100%);
+  margin-inline: auto;
+  min-height: 40px;
+}
+.directory summary::after { transition: transform 220ms ease; }
+.directory .facts {
+  display: block;
+  margin: 0 0 12px;
+  padding: 0 14px;
+  background: #101116;
+  border: 1px solid #ffffff14;
+  border-radius: 16px;
+  overflow-wrap: anywhere;
+  animation: none;
+}
+.directory .facts > div {
+  display: grid;
+  grid-template-columns: minmax(88px, 32%) minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  padding: 9px 0;
+}
+.directory .facts > div + div { border-top: 1px solid #ffffff12; }
+.directory .facts span { text-align: right; }
+.directory .facts button { display: block; margin: 8px 0 12px auto; }
+@media (prefers-reduced-motion: no-preference) {
+  .directory details[open] .facts { animation: rise .24s ease-out; }
+  @supports (interpolate-size: allow-keywords) {
+    .directory details::details-content {
+      interpolate-size: allow-keywords;
+      overflow: clip;
+      block-size: 0;
+      transition: block-size .28s cubic-bezier(.22,.7,.25,1), content-visibility .28s allow-discrete;
+    }
+    .directory details[open]::details-content { block-size: auto; }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .directory summary::after { transition: none; }
+}

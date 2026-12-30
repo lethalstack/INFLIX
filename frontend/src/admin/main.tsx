@@ -128,7 +128,7 @@ function Login({ done }: { done: () => void }) {
           size: 'large',
           text: 'continue_with',
           shape: 'pill',
-          width: 268,
+          width: Math.min(300, target.current.clientWidth),
           logo_alignment: 'left',
         });
       } catch (e) {
@@ -152,7 +152,7 @@ function Login({ done }: { done: () => void }) {
             ? 'Enter the six-digit code from your authenticator.'
             : 'Use your authorized Google account to continue.'}
         </p>
-        <div ref={target} hidden={!!credential} />
+        <div className="googleSignIn" ref={target} hidden={!!credential} />
         {credential && (
           <form
             onSubmit={async (e) => {
@@ -510,16 +510,16 @@ function Dashboard() {
               </summary>
               <div className="facts">
                 {Object.entries(r)
-                  .filter(([k]) => !['id', 'Name', 'Online', 'World access'].includes(k))
+                  .filter(([k]) => !['id', 'Name', 'Online', 'World access', 'isOwner'].includes(k))
                   .map(([k, v]) => (
                     <div key={k}>
                       <small>
                         {k === 'Devices' ? 'Push devices' : k === 'Created' ? 'Rooms created' : k}
                       </small>
-                      {['Created', 'Rooms joined'].includes(k) ? roomCount(r, k) : format(k, v)}
+                      <span>{['Created', 'Rooms joined'].includes(k) ? roomCount(r, k) : format(k, v)}</span>
                     </div>
                   ))}
-                {action(r['World access'] === 'Suspended' ? 'restore' : 'suspend', r.id, r.Email)}
+                {!r.isOwner && action(r['World access'] === 'Suspended' ? 'restore' : 'suspend', r.id, r.Email)}
               </div>
             </details>
           ))}
@@ -696,7 +696,7 @@ function Dashboard() {
         {!data && !error && <p role="status">Checking access and loading data…</p>}
         {data && (
           <>
-            {data.roomTracking && data.roomTracking !== 'Ready' && (
+            {section === 'Rooms' && data.roomTracking && data.roomTracking !== 'Ready' && (
               <p role="status" className="tracking">
                 {data.roomTracking === 'Missing'
                   ? 'Room tracking has not started.'
@@ -812,7 +812,7 @@ function Dashboard() {
           <>
             <button
               className="dismiss"
-              aria-label="Cancel"
+              aria-label="Close dialog"
               disabled={busy}
               onClick={() => dialog.current?.close()}
             >

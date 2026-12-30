@@ -1,3 +1,4 @@
+import { UpNext } from './YouTubePanel';
 import RotateDevice from './RotateDevice';
 import { MediaLoading } from './Loading';
 import { useRoomBack } from './useRoomBack';
@@ -76,6 +77,7 @@ export default function Player({
   canControl,
   canAdd,
   isHost,
+  autoplay,
   onAdd,
   notify,
   overlay,
@@ -92,6 +94,7 @@ export default function Player({
   identity: Identity;
   canControl: boolean;
   canAdd: boolean;
+  autoplay: boolean;
   isHost: boolean;
   onAdd: () => void;
   notify: (message: string) => void;
@@ -319,6 +322,14 @@ export default function Player({
   volumeRef.current = { volume, muted: muted || silenced };
   const restartAt = useRef(0);
   const recoverLoop = useRef(() => {});
+  const [upNext, setUpNext] = useState<{ id: string; revision: number } | null>(null);
+  const showNext = autoplay && connected && upNext && upNext.id === room.currentId &&
+    room.playlist.at(-1)?.id === room.currentId && !playback.playing &&
+    playback.updatedAt === upNext.revision;
+  useEffect(() => {
+    if (!autoplay || !connected || room.currentId !== room.playlist.at(-1)?.id || playback.playing)
+      setUpNext(null);
+  }, [autoplay, connected, room.currentId, room.playlist.length, playback.playing]);
   const endedRef = useRef(() => {});
   recoverLoop.current = () => {
     if (local && room.playlist.length) endedRef.current();
@@ -336,6 +347,13 @@ export default function Player({
       return;
     }
     if (!advances) return;
+    if (videoId && media && room.playlist.at(-1)?.id === media.id) {
+      if (!state.current.playing || pendingPlayback.current.size) return;
+      void update({ playing: false, position: 0 }).then(revision => {
+        if (autoplay && revision !== undefined) setUpNext({ id: media.id, revision });
+      });
+      return;
+    }
     if (room.playlist.length === 1 && media) {
       restartAt.current = Date.now();
       clearTimeout(seekTimer.current);
@@ -1004,6 +1022,7 @@ export default function Player({
     pendingPlayback.current.add(mutation);
     setSyncing(patch.playing !== false);
 
+    let revision: number | undefined;
     const operation = playbackQueue.current.then(async () => {
       const context = playbackContext.current;
 
@@ -1029,6 +1048,7 @@ export default function Player({
           confirmed.playback &&
           confirmed.currentId === mediaId
         ) {
+          revision = confirmed.playback.updatedAt;
           reconcilePlayback(
             confirmed.playback,
             mediaId,
@@ -1101,6 +1121,7 @@ export default function Player({
 
     playbackQueue.current = settled.catch(() => {});
     await settled;
+    return revision;
   }
   function seek(value: number) {
     if (!canControl) return;
@@ -1458,6 +1479,8 @@ export default function Player({
       {controlsHidden && <div className="controls-wake" onPointerEnter={wake} />}
       <ReactionLayer fullscreen={isFullscreen} />
       {isFullscreen ? overlay : arrivals}
+      {showNext && <UpNext key={upNext.revision} revision={upNext.revision} room={room}
+        cancel={() => setUpNext(null)} notify={notify} />}
       {isFullscreen && media && !audio && !controlsHidden && (
         <button
           className="fs-turn"

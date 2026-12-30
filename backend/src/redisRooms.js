@@ -1,3 +1,4 @@
+import { discovery } from './youtube.js';
 import {enabled,visit,trackState} from './admin/metrics.js';
 import { memberMessage } from './roomMessages.js';
 import { attachMediaRelay } from './mediaRelay.js';
@@ -29,6 +30,7 @@ import {
   permitted,
   positionAt,
   roomMedia,
+  playDiscovery,
 } from './rooms.js';
 import { deleteUploads, droppedUploads, sameSecret } from './uploads.js';
 import { createAiSessionStore } from './ai/sessions.js';
@@ -113,6 +115,7 @@ export async function attachRedisRooms(
       ({ token, socketId, offlineSince, ...person }) => person,
     ),
     supportsThemes: true,
+    supportsYouTube: true,
     theme: themeInfo(room),
     messages: full ? room.messages : room.messages.slice(-STATE_MESSAGES),
     playlist: room.playlist,
@@ -720,6 +723,14 @@ export async function attachRedisRooms(
       io.to(room.code).emit('reaction', roomReaction(data, personId, person.name));
     });
 
+    const discover = discovery();
+    event('youtube:browse', async data => {
+      await current();
+      return discover(data);
+    });
+    event('youtube:play', async data => {
+      await change(room => playDiscovery(room, socket.data.personId, data), { need: 'control' });
+    });
     event('media:add', async (data) => {
       await change(
         (room) => {

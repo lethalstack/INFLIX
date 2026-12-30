@@ -1,3 +1,4 @@
+import { YouTubePanel, YouTubeTabs } from './YouTubePanel';
 import MessageReactions from './MessageReactions';
 import SwitchRoom from './SwitchRoom';
 import { QueueThumbnail, useQueueThumbnails } from './QueueThumbnail';
@@ -294,6 +295,9 @@ export default function WatchRoom({
   useQueueThumbnails(room.playlist, identity.id);
   const [bufferLabel, setBufferLabel] = useState('');
 
+  const [discover, setDiscover] = useState(false);
+  const [autoplay, setAutoplay] = useState(false);
+  useEffect(() => { setAutoplay(false); }, [room.code, isHost]);
   const queueList = useRef<HTMLDivElement>(null);
   useEffect(() => {
     drawerRef.current?.toggleAttribute('inert', !panel);
@@ -1099,6 +1103,7 @@ useEffect(() => {
       setMediaTitle('');
 
       closeModal();
+      setDiscover(false);
       setPanel('queue');
       queueList.current?.scrollTo({ top: 0 });
       notify('Added to your shared queue.', 'success');
@@ -1350,6 +1355,7 @@ useEffect(() => {
           room={room}
           meId={identity.id}
           identity={identity}
+          autoplay={autoplay && isHost}
           isHost={isHost}
           canControl={canControl}
           canAdd={canAdd}
@@ -1587,21 +1593,19 @@ useEffect(() => {
           )}
           {view === 'queue' && (
             <div className="queue-panel" role="tabpanel">
-              <div className="panel-title">
-                <div>
-                  <h3>
-                    Queue <span className="queue-count">({room.playlist.length})</span>
-                  </h3>
-                  <p>Shared watchlist for this room</p>
-                </div>
-                {canAdd && (
+              {!discover && <div className="panel-title">
+                <YouTubeTabs count={room.playlist.length} open={discover} toggle={setDiscover} />
+                {canAdd && !discover && (
                   <button className="button dark-secondary small" onClick={add}>
                     <Upload size={15} />
                     <span>Add media</span>
                   </button>
                 )}
-              </div>
-              {room.playlist.length ? (
+              </div>}
+              {discover ? (
+                <YouTubePanel toggle={setDiscover} room={room} host={isHost} auto={autoplay} setAuto={setAutoplay}
+                  canControl={canControl} canAdd={canAdd} notify={notify} />
+              ) : room.playlist.length ? (
                 <div className="queue-list" ref={queueList}>
                   {room.playlist.slice().reverse().map((media) => {
                     const thumb = youtubeId(media.url)

@@ -345,7 +345,7 @@ test('host shares only applied themes, including a photo, with reconnecting view
     await choose('Apply');
     await expect(wall).toHaveAttribute('data-theme', 'Dot Matrix');
     await open();
-    await choose('Cinematic & Visual');
+    await choose('Paintings');
     await dialog.locator('.wall-sample').evaluateAll(async samples => {
       await Promise.all(samples.map(sample => {
         const img = new Image();
@@ -353,7 +353,7 @@ test('host shares only applied themes, including a photo, with reconnecting view
         return img.decode();
       }));
     });
-    await page.screenshot({path:test.info().outputPath('cinematic.png')});
+    await page.screenshot({path:test.info().outputPath('paintings.png')});
     await choose('Space & Cosmic');
     await page.screenshot({ path: test.info().outputPath('cosmic.png') });
     await choose('Custom Upload');
