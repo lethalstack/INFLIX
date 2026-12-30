@@ -500,9 +500,16 @@ test('invalid room codes display helpful errors, and dialogs work with the keybo
   await page.goto('/');
   await page.getByRole('button', { name: /Grab a seat|Join the gang/ }).first().click();
   await page.getByLabel('Your name').fill('Maya');
-  await page.getByLabel('Room code').fill('ZZZZZZ');
+  const code = page.getByLabel('Room code');
+  await code.fill('ABC');
+  await code.press('Enter');
+  await expect(page.getByRole('alert')).toContainText('Invalid code');
+  await expect(page.getByRole('alert')).toHaveCSS('color', 'rgb(255, 130, 147)');
+  await expect(code.locator('..')).toHaveCSS('border-top-color', 'rgb(255, 113, 131)');
+  await code.fill('ZZZZZZ');
+  await expect(page.getByRole('alert')).toHaveCount(0);
   await page.getByRole('button', { name: 'Let me in' }).click();
-  await expect(page.getByRole('alert')).toContainText('could not be found');
+  await expect(page.getByRole('alert')).toContainText('may have expired');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
@@ -1143,7 +1150,7 @@ test('IZO starter prompts populate the composer', async ({ page }) => {
   await checkRows();
   const personal = await prompts.allTextContents();
   const input = page.getByLabel('Ask IZO', { exact: true });
-  await expect(page.locator('.inflix-ai-composer')).toHaveCSS('background-color', 'rgb(33, 36, 41)');
+  await expect(page.locator('.inflix-ai-composer')).toHaveCSS('background-color', 'rgba(38, 40, 46, 0.62)');
   for (const prompt of await prompts.all()) {
     await prompt.click();
     await expect(page.getByLabel('Ask IZO', { exact: true })).toHaveValue(await prompt.innerText());
@@ -2250,7 +2257,7 @@ test('a phone guest and desktop host alternate local files across a queue bounda
     await expect(page.locator('.queue-item')).toHaveCount(2);
     await expect.poll(() => page.locator('.queue-art img').evaluateAll(images =>
       images.filter(img => (img as HTMLImageElement).naturalWidth > 0).length)).toBe(2);
-    await page.getByRole('button', { name: 'Play for everyone', exact: true }).last().click();
+    await page.locator('.player-screen .center-play').click();
     const playingRemote = (device: Page) => expect.poll(() =>
       video(device).evaluate((el: HTMLVideoElement) => el.src.includes('/p2p/') &&
         !el.paused && el.currentTime > 0.1 && el.videoWidth > 0)).toBe(true);

@@ -66,6 +66,8 @@ test('World private watch invitation across desktop and phone', async ({ browser
   await expect(b.button('Report post')).toHaveCount(0);
   await b.button('Post options').first().click();
   await expect(b.button('Ignore post')).toBeVisible();
+  await expect(b.button('Report post')).toHaveCSS('color', 'rgb(255, 113, 131)');
+  await expect(b.button('Cancel')).toHaveCSS('background-color', 'rgb(38, 39, 48)');
   await b.button('Report post').click();
   await expect(b.page.getByLabel('Report reason')).toBeVisible();
   await b.button('Cancel').click();
@@ -217,6 +219,8 @@ test('World private watch invitation across desktop and phone', async ({ browser
   await expect(a.button('Report user')).toHaveCount(0);
   for (const action of ['Report user', 'Block user', 'Remove friend']) {
     await a.button('Profile options').click();
+    if (action !== 'Remove friend') await expect(a.button(action)).toHaveCSS('color', 'rgb(255, 113, 131)');
+    await expect(a.button('Cancel')).toHaveCSS('background-color', 'rgb(38, 39, 48)');
     await a.button(action).click();
     await expect(a.page.getByRole('dialog', { name: action })).toBeVisible();
     await a.button('Cancel').click();

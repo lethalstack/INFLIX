@@ -1,3 +1,4 @@
+import { initializeEmailNotifications } from '../../engagement/defaults.js';
 import { OAuth2Client } from 'google-auth-library';
 import { getAuthDb, ensureAuthSchema } from '../../database/db.js';
 import { createSession, getSession } from './sessions.js';
@@ -110,7 +111,7 @@ for (let attempt = 0; attempt < 5; attempt += 1) {
       userId = linked.rows[0].id;
     } else {
       const existing = await tx.execute({
-        sql: `SELECT id, google_sub, deleted_at
+        sql: `SELECT id, google_sub, deleted_at, email_verified_at
               FROM auth_users
               WHERE email = ?
               LIMIT 1`,
@@ -150,6 +151,7 @@ for (let attempt = 0; attempt < 5; attempt += 1) {
         }
 
         userId = account.id;
+        if (account.email_verified_at === null) await initializeEmailNotifications(tx, userId);
       } else {
         userId = generateId();
 
@@ -170,6 +172,7 @@ for (let attempt = 0; attempt < 5; attempt += 1) {
             now,
           ],
         });
+        await initializeEmailNotifications(tx, userId);
       }
     }
 

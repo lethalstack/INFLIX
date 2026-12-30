@@ -1,3 +1,4 @@
+import { warnAuthor } from './warnings.js';
 import { ensureAuthSchema } from '../database/db.js';
 import { authorize, begin, configured, login } from './auth.js';
 import { change, dashboard } from './dashboard.js';
@@ -28,6 +29,10 @@ export async function adminHandler(req, res) {
     if (action === 'read') {
       const data = await dashboard(req.body);
       if (data) return res.json(data);
+    }
+    if (action === 'change' && req.body.operation === 'warn') {
+      const error = await warnAuthor(req.body);
+      return error ? res.status(400).json({ error }) : res.json({ ok: true });
     }
     if (action === 'change' && (await change(req.body))) return res.json({ ok: true });
     return res.status(400).json({ error: 'Action unavailable. Refresh and try again.' });

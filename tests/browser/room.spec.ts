@@ -1319,10 +1319,16 @@ test('message picker, room switching and return after closing a tab', async ({pa
   const settings = page.getByRole('button',{name:'Room settings',exact:true});
   await settings.click();
   await page.getByRole('button',{name:'Switch room'}).click();
-  await page.getByLabel('Switch room').fill('AAAAAA');
+  const field = page.getByLabel('Switch room');
+  await field.fill('ABC');
+  await field.press('Enter');
+  await expect(page.locator('#switch-room-hint')).toContainText('Invalid code');
+  await expect(page.locator('#switch-room-hint')).toHaveCSS('color', 'rgb(255, 130, 147)');
+  await field.fill('AAAAAA');
+  await expect(field).toHaveAttribute('aria-invalid', 'false');
   await expect(page.getByLabel('Switch room')).toHaveCSS('box-shadow', 'none');
   await page.getByRole('button',{name:'Join',exact:true}).click();
-  await expect(page.locator('.switch-room small')).toContainText(/not be found|not found/i);
+  await expect(page.locator('.switch-room small')).toContainText(/may have expired/i);
   await expect(page).toHaveURL(original);
   await page.getByLabel('Switch room').fill(other.url());
   await page.getByRole('button',{name:'Join',exact:true}).click();

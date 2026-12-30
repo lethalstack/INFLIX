@@ -149,10 +149,10 @@ test('room measurements deduplicate reconnects and require valid receipt for acc
     currentId: 'id',
     playback: { playing: true },
   };
-  visit(socket, room, true);
-  visit(socket, room, false);
+  await visit(socket, room, true);
+  await visit(socket, room, false);
   trackState(room);
-  await new Promise((r) => setTimeout(r, 60));
+
   await sample();
   await presence('u', { ...receipt, proof: 'x'.repeat(64) });
   assert.equal((await run('SELECT account FROM admin_visits')).rows[0].account, null);
@@ -163,5 +163,37 @@ test('room measurements deduplicate reconnects and require valid receipt for acc
   assert.ok(!JSON.stringify(data).includes('SECRET'));
   assert.equal((await run('SELECT account FROM admin_visits')).rows[0].account, 'u');
   assert.equal((await dashboard({ section: 'Overview' })).stats['Online now'], 1);
+  const user = async () => (await dashboard({ section: 'Users' })).rows.find(r=>r.id==='u');
+  assert.equal((await user()).Online, 1);
+  assert.equal((await user()).Created, 1);
+  await run("INSERT INTO admin_rooms(id,started,last_seen) VALUES('other',unixepoch(),unixepoch())");
+  await run("INSERT INTO admin_visits VALUES('other','a',0,unixepoch(),'u'),('other','b',0,unixepoch(),'u'),('anonymous','c',0,unixepoch(),'u')");
+  assert.equal((await user())['Rooms joined'], 1);
+  await run("UPDATE admin_activity SET seen=unixepoch()-181 WHERE account='u'");
+  assert.equal((await user()).Online, 0);
   assert.ok(getAuthDb());
+});
+
+test('room counters distinguish missing, delayed and current server samples', async () => {
+  assert.equal((await dashboard({ section: 'Rooms' })).roomTracking, 'Missing');
+  await run("INSERT OR REPLACE INTO admin_health VALUES('Room server','Ready',unixepoch()-600)");
+  assert.equal((await dashboard({ section: 'Overview' })).roomTracking, 'Stale');
+  await run("UPDATE admin_health SET checked=unixepoch() WHERE service='Room server'");
+  assert.equal((await dashboard({ section: 'Rooms' })).roomTracking, 'Ready');
+});
+
+test('overview ranges use hourly buckets and keep archived daily totals', async () => {
+  for (const [range, n] of [
+    ['24h', 24],
+    ['7d', 7],
+    ['30d', 30],
+  ]) {
+    const data = await dashboard({ section: 'Overview', range });
+    assert.equal(data.trend.length, n);
+    assert.equal(data.trend.at(-1).active, 1);
+  }
+  await run("INSERT INTO admin_daily VALUES(date('now','+330 minutes','-40 days'),9,2)");
+  const { trend } = await dashboard({ section: 'Overview', range: 'all' });
+  assert.equal(trend.length, 41);
+  assert.equal(trend[0].active, 9);
 });

@@ -1,3 +1,4 @@
+import { invalidCode, missingRoom, requireRoomCode, roomCode, roomError } from './roomCode';
 import { announceParty, chime, useAlerts } from './Alerts';
 import { forgetResume, readResume, saveResume } from './roomResume';
 import { ButtonLoading, Loading, ConnectionScreen } from './Loading';
@@ -41,17 +42,7 @@ const readRoute = (): { screen: EntryMode | null; code: string } => {
   return { screen: pathScreen(), code: '' };
 };
 
-// The join field takes a bare code or a pasted invitation link: a room path
-// in the value hands over its code, anything else keeps only the characters
-// a code can have.
-const sanitizeCode = (raw: string) => {
-  const linked = /\/room\/([A-Z2-9]{6})/i.exec(raw)?.[1];
-  if (linked) return linked.toUpperCase();
-  return raw
-    .replace(/[^a-z0-9]/gi, '')
-    .toUpperCase()
-    .slice(0, 6);
-};
+
 
 function EntryScreen({
   mode,
@@ -102,6 +93,7 @@ function EntryScreen({
   // instead of building another. `key={mode}` replays the entrance so the
   // change registers softly.
   const create = mode === 'create';
+  const codeError = !create && (error === invalidCode || error === missingRoom);
   return (
     <main className="entry">
       <div className="entry-light" aria-hidden="true" />
@@ -175,12 +167,13 @@ function EntryScreen({
                 <input
                   className="code-input"
                   value={code}
-                  onChange={(e) => onCode(sanitizeCode(e.target.value))}
+                  onChange={(e) => onCode(roomCode(e.target.value))}
                   placeholder=" "
                   aria-label="Room code"
-                  minLength={6}
+                  aria-invalid={codeError}
+                  aria-describedby="join-code-hint"
                   maxLength={200}
-                  required
+                  aria-required="true"
                   autoComplete="off"
                   autoCapitalize="characters"
                   autoCorrect="off"
@@ -192,12 +185,16 @@ function EntryScreen({
                 </span>
               </label>
             )}
-            <p className="entry-hint">
+            {codeError ? (
+              <p id="join-code-hint" className="form-error" role="alert">{error}</p>
+            ) : (
+            <p className="entry-hint" id="join-code-hint">
               {create
                 ? 'Only people you invite will find it.'
                 : 'Paste a room code or an invitation link.'}
             </p>
-            {error && (
+            )}
+            {error && !codeError && (
               <p className="form-error" role="alert">
                 {error}
               </p>
@@ -410,16 +407,18 @@ export default function App() {
   useEffect(() => {
     if (import.meta.env.VITE_ADMIN_METRICS !== 'true' || !authUser?.id) return;
     let receipt: {visit:string; proof:string} | undefined;
-    const ping = () => {
-      if (!document.hidden) void fetch('/api/auth/presence', {
-        method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(receipt ?? {}),
+    const sendPresence = () => {
+      void fetch('/api/auth/presence', {
+        method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(receipt ?? {}),
       }).catch(() => {});
     };
-    let pending: number | undefined;
+    const ping = () => {
+      if (!document.hidden) sendPresence();
+    };
     const note = (value: {visit:string; proof:string}) => {
       receipt = value;
-      window.clearTimeout(pending);
-      pending = window.setTimeout(ping, 1200);
+      sendPresence();
     };
     socket.on('activity:receipt', note);
     ping();
@@ -428,7 +427,6 @@ export default function App() {
     return () => {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', ping);
-      window.clearTimeout(pending);
       socket.off('activity:receipt', note);
     };
   }, [authUser?.id]);
@@ -808,7 +806,7 @@ export default function App() {
           identity: user,
           account: mode === 'create' ? authUser?.id : undefined,
           name: roomName.trim() || 'The Afterhours',
-          code: code.toUpperCase().trim(),
+          code: mode === 'join' ? requireRoomCode(code) : '',
         },
       );
       rememberIdentity(user);
@@ -829,14 +827,14 @@ export default function App() {
       closeDialog();
       window.scrollTo(0, 0);
     } catch (e) {
-      setError((e as Error).message);
+      const message = (e as Error).message;
+      setError(mode === 'join' ? roomError(message) : message);
     } finally {
       setBusy(false);
     }
   }
   async function switchRoom(raw: string) {
-    const destination = raw.match(/^https?:\/\/[^/]+\/room\/([A-Z2-9]{6})(?:[/?#].*)?$/i)?.[1]?.toUpperCase() || raw.toUpperCase();
-    if (!/^[A-Z2-9]{6}$/.test(destination)) throw new Error('Enter a six-character room code or invite link.');
+    const destination = requireRoomCode(raw);
     const source = activeCode.current;
     if (destination === source) throw new Error('You’re already in this room.');
     rememberIdentity(identityRef.current);
@@ -1021,7 +1019,10 @@ export default function App() {
               connected={connected}
               onName={setName}
               onRoomName={setRoomName}
-              onCode={setCode}
+              onCode={(value) => {
+                setCode(value);
+                setError('');
+              }}
               onSubmit={(event) => enter(screen, event)}
               onSwitch={() => openEntry(screen === 'create' ? 'join' : 'create')}
               onBack={closeEntry}

@@ -173,7 +173,6 @@ export async function queueParty(query, user, receipt, now) {
 
 // One transition across tabs and devices. A brief network drop should not page friends again.
 export async function queueOnline(query, user, now, seen) {
-  if (!pushKey()) return;
   const claim = await query(
     `INSERT INTO world_online_alerts(user,sent) VALUES(?,?)
     ON CONFLICT(user) DO UPDATE SET sent=excluded.sent WHERE sent<=?`,
@@ -181,7 +180,7 @@ export async function queueOnline(query, user, now, seen) {
     now,
     now - hour,
   );
-  if (!claim.rowsAffected) return;
+  if (!claim.rowsAffected || !pushKey()) return;
   await queueFriends(query, user, now, 'online', onlineVariant(now, seen));
 }
 
@@ -309,6 +308,18 @@ async function deliver(job, send) {
       const variant = parseInt(hash(event.id).slice(0, 2), 16) % 3;
       event.title = ['⏳ Last call for', '⏰ Still up for', '🌙 One more chance to catch'][variant] + ' “' + post.title + '”';
     }
+  }
+  // Reserve once per event across workers. Retries reuse the original slot.
+  if (event.kind === 'online' || event.kind === 'post') {
+    const now = Date.now();
+    await run('DELETE FROM push_bursts WHERE device=? AND at<=?', job.device, now-hour);
+    const slot = await run(
+      `INSERT OR IGNORE INTO push_bursts(device,kind,event,at)
+       SELECT ?,?,?,? WHERE (SELECT count(*) FROM push_bursts WHERE device=? AND kind=?)<3`,
+      job.device,event.kind,job.event,now,job.device,event.kind);
+    if (!slot.rowsAffected && !(await run(
+      'SELECT 1 FROM push_bursts WHERE device=? AND kind=? AND event=?',
+      job.device,event.kind,job.event)).rows.length) return 'rate limited';
   }
   const subscription = JSON.parse(device.subscription);
   try {

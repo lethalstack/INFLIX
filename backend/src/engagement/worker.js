@@ -34,9 +34,27 @@ WITH settings AS (
  AND p.closed=0 AND p.expires_at>:now
  AND NOT EXISTS(SELECT 1 FROM world_request_history_hidden h WHERE h.user=settings.user AND h.request=r.id)
  UNION ALL
+ SELECT s.user,s.category,'online:'||a.user||':'||a.sent,
+ coalesce(nullif(substr(json_extract(p.details,'$.name'),1,48),''),'A friend'),a.sent,2
+ FROM settings s JOIN world_connections c ON c.active=1 AND s.user IN(c.a,c.b)
+ JOIN world_online_alerts a ON a.user=CASE WHEN c.a=s.user THEN c.b ELSE c.a END
+ JOIN world_profiles p ON p.user=a.user AND p.visible=1 AND p.seen>:now-90000
+ JOIN auth_users f ON f.id=a.user AND f.deleted_at IS NULL
+ WHERE s.category='friends' AND a.sent>=s.since AND a.sent>:now-90000
+ AND NOT EXISTS(SELECT 1 FROM world_blocks WHERE a.user IN(blocker,blocked) AND s.user IN(blocker,blocked))
+ AND NOT EXISTS(SELECT 1 FROM world_profiles me WHERE me.user=s.user AND me.seen>:now-90000)
+ UNION ALL
  SELECT user,category,'post:'||id,title,created_at,CASE category WHEN 'friends' THEN 2 ELSE 4 END
  FROM visible WHERE category='posts' OR (category='friends' AND EXISTS(
  SELECT 1 FROM world_connections c WHERE active=1 AND visible.user IN(a,b) AND owner IN(a,b)))
+ UNION ALL
+ SELECT s.user,s.category,'hangout:'||h.queued,'',h.queued,5
+ FROM settings s JOIN push_engagement_history h ON h.account=s.user
+ WHERE s.category='digest' AND s.since<=:now-604800000 AND h.queued>:now-900000
+ AND NOT EXISTS(SELECT 1 FROM push_engagement_preferences p WHERE p.account=s.user AND p.enabled=0)
+ AND NOT EXISTS(SELECT 1 FROM world_profiles me WHERE me.user=s.user AND me.seen>:now-900000)
+ AND NOT EXISTS(SELECT 1 FROM auth_sessions a WHERE a.user_id=s.user AND a.revoked_at IS NULL
+   AND a.expires_at>:now/1000 AND a.last_seen_at>:now/1000-7200)
  UNION ALL
  SELECT user,category,'week:'||CAST(:now/604800000 AS INTEGER),
  count(*)||CASE count(*) WHEN 1 THEN ' watch invitation is' ELSE ' watch invitations are' END||

@@ -1,3 +1,4 @@
+import { initializeEmailNotifications } from '../../engagement/defaults.js';
 import { ensureAuthSchema, getAuthDb } from '../../database/db.js';
 import {
   generateId,
@@ -328,7 +329,7 @@ export async function verifyEmail({ email, code }) {
         if (Number(consumed.rowsAffected) !== 1) {
           outcome = 'EXPIRED';
         } else {
-          await tx.execute({
+          const verified = await tx.execute({
             sql: `
               UPDATE auth_users
               SET email_verified_at = ?,
@@ -339,6 +340,7 @@ export async function verifyEmail({ email, code }) {
             args: [now, now, user.id],
           });
 
+          if (verified.rowsAffected === 1) await initializeEmailNotifications(tx, user.id);
           outcome = 'VERIFIED';
         }
       }

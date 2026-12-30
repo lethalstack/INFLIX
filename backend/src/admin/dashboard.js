@@ -6,7 +6,35 @@ const day = "date('now','+330 minutes')";
 const list = async (sql, ...args) => (await run(sql, ...args)).rows;
 const one = async (sql, ...args) => (await list(sql, ...args))[0];
 const reported = "(message LIKE '[World report] %' OR message LIKE '[IZO report] %')";
-export async function dashboard({ section, offset = 0, query = '' }) {
+export async function dashboard(input) {
+  const data = await readSection(input);
+  if (!data || !['Overview', 'Rooms', 'Users', 'Health'].includes(input.section)) return data;
+  const heartbeat = await one(
+    "SELECT checked,unixepoch()-checked AS age FROM admin_health WHERE service='Room server'",
+  );
+  data.roomTracking = !heartbeat ? 'Missing' : heartbeat.age > 420 ? 'Stale' : 'Ready';
+  if (input.section === 'Health' && !heartbeat)
+    data.rows.push({ Service: 'Room server', Status: 'No heartbeat', Checked: null });
+  return data;
+}
+async function trend(range) {
+  if (range === '24h')
+    return list(`WITH RECURSIVE hours(h) AS (
+    SELECT (unixepoch()+19800)/3600-23 UNION ALL SELECT h+1 FROM hours WHERE h<(unixepoch()+19800)/3600)
+    SELECT strftime('%Y-%m-%dT%H:00',h*3600,'unixepoch') d,
+    (SELECT count(*) FROM admin_hours WHERE hour=h) active,
+    (SELECT count(*) FROM auth_users WHERE deleted_at IS NULL AND created_at>=h*3600-19800 AND created_at<(h+1)*3600-19800) registrations FROM hours ORDER BY h`);
+  const start =
+    range === 'all'
+      ? `(SELECT min(d) FROM (SELECT min(day) d FROM admin_daily UNION ALL SELECT min(day) FROM admin_activity UNION ALL SELECT date(min(created_at),'unixepoch','+330 minutes') FROM auth_users WHERE deleted_at IS NULL UNION ALL SELECT ${day}))`
+      : `date(${day},'-${range === '30d' ? 29 : 6} days')`;
+  return list(`WITH RECURSIVE days(d) AS (SELECT ${start} UNION ALL SELECT date(d,'+1 day') FROM days WHERE d<${day}),
+    signups AS (SELECT date(created_at,'unixepoch','+330 minutes') registered,count(*) n FROM auth_users WHERE deleted_at IS NULL GROUP BY registered),
+    activity AS (SELECT day,count(*) n FROM admin_activity GROUP BY day)
+    SELECT d,coalesce(history.active,activity.n,0) active,coalesce(history.registrations,signups.n,0) registrations
+    FROM days LEFT JOIN admin_daily history ON history.day=d LEFT JOIN signups ON registered=d LEFT JOIN activity ON activity.day=d ORDER BY d`);
+}
+async function readSection({ section, offset = 0, query = '', range = '7d' }) {
   const start = Number.isSafeInteger(offset) && offset >= 0 ? offset : 0;
   const term = typeof query === 'string' ? query.trim().slice(0, 100) : '';
   const page = async (sql, ...args) => {
@@ -25,9 +53,7 @@ export async function dashboard({ section, offset = 0, query = '' }) {
  (SELECT count(*) FROM auth_users WHERE deleted_at IS NULL AND date(created_at,'unixepoch','+330 minutes')=${day}) AS "New today",
  (SELECT count(distinct room) FROM admin_visits WHERE seen>unixepoch()-125) AS "Live rooms",
  (SELECT count(*) FROM feedback WHERE status!='resolved' AND ${reported}) AS "Open reports"`),
-        trend:
-          await list(`WITH RECURSIVE days(d) AS (SELECT date('now','+330 minutes','-6 days') UNION ALL SELECT date(d,'+1 day') FROM days WHERE d<${day})
- SELECT d,(SELECT count(*) FROM admin_activity WHERE day=d) active,(SELECT count(*) FROM auth_users WHERE deleted_at IS NULL AND date(created_at,'unixepoch','+330 minutes')=d) registrations FROM days`),
+        trend: await trend(range),
         rows: await list(
           'SELECT display_name AS Name,created_at AS Joined FROM auth_users WHERE deleted_at IS NULL ORDER BY created_at DESC LIMIT 6',
         ),
@@ -35,9 +61,10 @@ export async function dashboard({ section, offset = 0, query = '' }) {
     case 'Users':
       return page(
         `SELECT u.id,u.display_name AS Name,u.email AS Email,u.created_at AS Joined,
+ EXISTS(SELECT 1 FROM admin_activity WHERE account=u.id AND seen>unixepoch()-180) AS Online,
  max(coalesce((SELECT max(seen) FROM admin_activity WHERE account=u.id),0),coalesce((SELECT max(last_seen_at) FROM auth_sessions WHERE user_id=u.id),0)) AS "Last seen",
- (SELECT count(*) FROM admin_visits WHERE account=u.id AND host=1) AS Created,
- (SELECT count(*) FROM admin_visits WHERE account=u.id AND host=0) AS "Rooms joined",
+ (SELECT count(distinct room) FROM admin_visits JOIN admin_rooms ON room=admin_rooms.id WHERE account=u.id AND host=1 AND started>unixepoch()-2678400) AS Created,
+ (SELECT count(distinct v.room) FROM admin_visits v WHERE v.account=u.id AND v.host=0 AND v.seen>unixepoch()-2678400 AND NOT EXISTS(SELECT 1 FROM admin_visits h WHERE h.room=v.room AND h.account=u.id AND h.host=1)) AS "Rooms joined",
  (SELECT count(*) FROM push_devices d JOIN auth_sessions s ON s.id=d.session WHERE s.user_id=u.id AND s.expires_at>unixepoch() AND s.revoked_at IS NULL) Devices,
  (SELECT group_concat(category,', ') FROM email_preferences WHERE user=u.id) AS "Email topics",
  CASE WHEN w.account IS NOT NULL THEN 'Suspended' WHEN email_verified_at IS NULL THEN 'Unverified' ELSE 'Active' END AS "World access"
@@ -62,7 +89,7 @@ export async function dashboard({ section, offset = 0, query = '' }) {
       return {
         stats:
           await one(`SELECT count(*) AS "Retained posts",count(*) FILTER(WHERE closed=0 AND expires_at>unixepoch()*1000) AS "Active posts",
- (SELECT count(*) FROM world_requests WHERE status='Pending') AS Pending,
+ (SELECT count(*) FROM world_requests q JOIN world_posts p ON p.id=q.post WHERE q.status='Pending' AND p.closed=0 AND p.expires_at>unixepoch()*1000) AS Pending,
  (SELECT count(*) FROM world_connections WHERE active=1) AS Connections,
  (SELECT count(*) FROM world_blocks) AS Blocks,
  (SELECT count(*) FROM world_suspensions) AS Suspensions FROM world_posts`),
@@ -73,7 +100,7 @@ export async function dashboard({ section, offset = 0, query = '' }) {
     case 'Reports':
     case 'Support': {
       const result = await page(
-        `SELECT id,category AS Category,status AS Status,created_at AS Received,email AS Contact,message AS Message FROM feedback WHERE ${section === 'Reports' ? reported : 'NOT ' + reported} ORDER BY status='resolved',created_at DESC`,
+        `SELECT id,(SELECT state FROM admin_warnings WHERE report=feedback.id) AS Warning,category AS Category,status AS Status,created_at AS Received,email AS Contact,message AS Message FROM feedback WHERE ${section === 'Reports' ? reported : 'NOT ' + reported} ORDER BY status='resolved',created_at DESC`,
       );
       for (const row of result.rows) {
         if (section === 'Reports') {
@@ -82,6 +109,7 @@ export async function dashboard({ section, offset = 0, query = '' }) {
             const data = JSON.parse(row.Message.slice(row.Message.indexOf(']') + 1));
             row.Message = JSON.stringify(data, null, 2);
             if (row.Category === 'World' && ['post', 'message'].includes(data.kind)) {
+              if (data.kind === 'post') row.postTitle = data.evidence?.title;
               row.item = data.id;
               row.kind = data.kind;
             }
@@ -96,14 +124,16 @@ export async function dashboard({ section, offset = 0, query = '' }) {
     case 'Notifications':
       return {
         stats:
-          await one(`SELECT (SELECT count(*) FROM push_devices) Devices,(SELECT count(*) FROM push_time_zones) AS "With time zone",
+          await one(`SELECT (SELECT count(*) FROM push_devices) Devices,
+ (SELECT count(*) FROM push_devices d JOIN auth_sessions s ON s.id=d.session JOIN auth_users u ON u.id=s.user_id WHERE s.expires_at>unixepoch() AND s.revoked_at IS NULL AND u.deleted_at IS NULL) AS "Account-linked devices",
+ (SELECT count(*) FROM push_time_zones) AS "With time zone",
  (SELECT count(distinct user) FROM email_preferences WHERE category!='promotions') Subscribers,
  (SELECT count(*) FROM email_suppressions) Suppressed,
  (SELECT count(*) FROM push_jobs) AS "Push queue",
  (SELECT count(*) FROM push_engagement_history WHERE day=${day}) AS "Reminders queued today"`),
         rows: await list(`SELECT 'Email' AS Channel,category AS Type,state AS Outcome,count(*) AS Total,min(CASE WHEN state='pending' THEN due/1000 END) AS "Next attempt" FROM email_jobs GROUP BY category,state
  UNION ALL SELECT 'Push','All',substr(metric,6),sum(total),NULL FROM admin_counts WHERE metric LIKE 'push:%' AND day=${day} GROUP BY metric
- UNION ALL SELECT 'Push','All','queued',count(*),min(due)/1000 FROM push_jobs HAVING count(*)>0`),
+ UNION ALL SELECT 'Push','All','queued',queued,next_due FROM (SELECT count(*) AS queued,min(due)/1000 AS next_due FROM push_jobs) WHERE queued>0`),
       };
     case 'Health':
       return {

@@ -1,4 +1,4 @@
-function escape(text) {
+export function escape(text) {
   return text
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
@@ -17,14 +17,31 @@ export function renderEmail({ category, event, title }, origin, token) {
       'Discover on INFLIX',
       'post',
     ],
-    friends: [
-      '🎬 A friend picked something',
-      'Better together',
-      'One of your connections posted “' + title + '” in INFLIX World.',
-      'Explore World',
-      'post',
-    ],
-    digest: ['Your week on INFLIX', 'This week in World', title, 'Explore World', 'post'],
+    friends: event.startsWith('online:')
+      ? [
+          'A friend just came online on INFLIX',
+          'Catch up in World',
+          title +
+            ' just came online. Open Connections to say hello or invite them to watch together.',
+          'Open Connections',
+          'direct',
+        ]
+      : [
+          '🎬 A friend picked something',
+          'Better together',
+          'One of your connections posted “' + title + '” in INFLIX World.',
+          'Explore World',
+          'post',
+        ],
+    digest: event.startsWith('hangout:')
+      ? [
+          'Make time for a watch party',
+          'What are you watching next?',
+          'Pick a movie, invite a friend or find an open watch invitation in World.',
+          'Explore World',
+          'post',
+        ]
+      : ['Your week on INFLIX', 'This week in World', title, 'Explore World', 'post'],
     invites: event.startsWith('room:')
       ? [
           '👋 You’ve got a room invite',

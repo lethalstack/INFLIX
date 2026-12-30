@@ -300,7 +300,7 @@ export function attachRooms(
       if (!permitted(room, socket.data.personId, need)) throw new Error(deniedMessage(need));
       return room;
     };
-    const join = async (room, user, call = offCall) => {
+    const join = async (room, user, call = offCall, created = false) => {
       if (socket.data.code && socket.data.code !== room.code)
         throw new Error('Leave your current room first.');
       const existing = room.people.get(user.id);
@@ -352,7 +352,7 @@ export function attachRooms(
       await socket.join(room.code);
       if (!existing) system(room, memberMessage(room, 'join', user.name));
       broadcast(room);
-      visit(socket,room,!existing && room.people.size===1 && room.hostId===user.id);
+      visit(socket,room,created);
       return { room: snapshot(room, true), fresh: !existing };
     };
     event('room:create', async (data) => {
@@ -389,7 +389,7 @@ export function attachRooms(
         messages: [],
       };
       rooms.set(code, room);
-      return { ...await join(room, input.identity), receipt: partyReceipt(data.account) };
+      return { ...await join(room, input.identity, offCall, true), receipt: partyReceipt(data.account) };
     });
     event('room:resume-check', async (data) => {
       const {code, identity: user} = z.object({code: codeSchema, identity: identity}).parse(data);

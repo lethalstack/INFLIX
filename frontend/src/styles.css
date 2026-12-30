@@ -2801,3 +2801,11 @@ body .toast.direct-notice svg { color: #ff4864; }
   .toast-confirm path { stroke-dasharray: 1; animation: tick-in .3s .08s ease-out both; }
   @keyframes tick-in { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 }
+
+html body .entry .pill:has(.code-input[aria-invalid='true']) {
+  border-color: #ff7183 !important;
+}
+.entry #join-code-hint.form-error {
+  color: #ff8293;
+  margin-top: 2px;
+}

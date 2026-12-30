@@ -3928,3 +3928,5 @@ form.switch-room input:focus {
   background: #ffffff14;
 }
 .switch-room small { color: #bfc0ca; }
+.switch-room small.switch-error { color: #ff8293; }
+form.switch-room input[aria-invalid="true"] { border-color: #ff7183; }

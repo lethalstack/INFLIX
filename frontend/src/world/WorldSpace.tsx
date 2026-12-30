@@ -912,7 +912,7 @@ export default function WorldSpace({ counts, account, section, description, cach
               setOptions(undefined);
               void act('clearChat', options.id);
             }}>Clear chat</button>
-          </> : <button onClick={() => choose({
+          </> : <button className="ws-caution" onClick={() => choose({
             label: 'Report ' + options.kind,
             prompt: 'Are you sure you want to report this ' + options.kind + '?',
             report: true,
@@ -923,7 +923,7 @@ export default function WorldSpace({ counts, account, section, description, cach
             void act('hide', options.id);
           }}>Ignore post</button>}
           {options.kind === 'user' && <>
-            <button onClick={() => choose({
+            <button className="ws-caution" onClick={() => choose({
               label: 'Block user',
               prompt: 'Block this user? This ends your connection and prevents new requests.',
               run: () => act('block', options.id),

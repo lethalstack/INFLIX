@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { useState, useEffect, useRef } from 'react';
 import {
+  Menu,
   LayoutDashboard,
   Users,
   MonitorPlay,
@@ -34,6 +35,7 @@ const icons = {
 type Section = keyof typeof icons;
 type Row = Record<string, string | number | null>;
 type Data = {
+  roomTracking?: 'Missing' | 'Stale' | 'Ready';
   stats?: Row;
   rows: Row[];
   more?: boolean;
@@ -43,7 +45,8 @@ type Data = {
 };
 const notes: Record<Section, string> = {
   Overview: 'Signed-in activity · Online within 3 minutes · India time',
-  Users: 'Registered accounts · Room counts cover linked visits from the last 31 days.',
+  Users:
+    'Online within 3 minutes · Distinct rooms in 31 days · Devices count linked push subscriptions.',
   Rooms: 'Anonymous rooms · Sampled once a minute · Play time is an estimate.',
   World: 'Public posts and community activity',
   Reports: 'Only evidence submitted for review is shown here.',
@@ -55,7 +58,16 @@ const notes: Record<Section, string> = {
 };
 const format = (k: string, v: Row[string]) =>
   v &&
-  ['Time', 'Last seen', 'Checked', 'Posted', 'Next attempt', 'Received', 'Started', 'Joined'].includes(k)
+  [
+    'Time',
+    'Last seen',
+    'Checked',
+    'Posted',
+    'Next attempt',
+    'Received',
+    'Started',
+    'Joined',
+  ].includes(k)
     ? new Date(Number(v) * 1000).toLocaleString('en-IN', {
         timeZone: 'Asia/Kolkata',
         day: 'numeric',
@@ -80,7 +92,6 @@ async function request(body: object) {
 }
 const brand = (
   <div className="brand">
-    <img src="/wordmark-symbol.svg" alt="" />
     INFLIX <small>Admin</small>
   </div>
 );
@@ -181,51 +192,154 @@ function Login({ done }: { done: () => void }) {
     </main>
   );
 }
-function Trend({ days }: { days: NonNullable<Data['trend']> }) {
+const ranges = { '24h': '24 hours', '7d': '7 days', '30d': '30 days', all: 'All time' };
+type Period = keyof typeof ranges;
+function Trend({ days, range }: { days: NonNullable<Data['trend']>; range: Period }) {
+  const scroller = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = scroller.current;
+    if (el) el.scrollLeft = el.scrollWidth;
+  }, [range, days.length]);
   const [picked, pick] = useState('');
   const selected = days.find((x) => x.d === picked) ?? days[days.length - 1];
   const date = (d: string) =>
-    new Date(d + 'T12:00Z').toLocaleDateString('en-GB', {
-      day: 'numeric',
-      month: 'short',
-      timeZone: 'UTC',
-    });
-  const max = Math.max(1, ...days.flatMap((x) => [x.active, x.registrations]));
+    range === '24h'
+      ? d.slice(11, 16)
+      : new Date(d + 'T12:00Z').toLocaleDateString('en-GB', {
+          day: 'numeric',
+          month: 'short',
+          timeZone: 'UTC',
+        });
+  const max = Math.ceil(Math.max(2, ...days.flatMap((x) => [x.active, x.registrations])) / 2) * 2;
+  const points = days.map((x, i) => [
+    ((i + 0.5) * 100) / days.length,
+    100 - (100 * x.active) / max,
+  ]);
+  const line = 'M' + points.join(' L');
+  const [lines, toggle] = useState(false);
   if (!selected) return null;
   return (
     <section className="chart">
       <header>
-        <h2>Last seven days</h2>
-        <small>{date(selected.d)}</small>
+        <h2>
+          {
+            {
+              '7d': 'Last seven days',
+              '24h': 'Hourly activity · IST',
+              '30d': 'Last 30 days',
+              all: 'Daily history',
+            }[range]
+          }
+        </h2>
+        <button className="mode" onClick={() => toggle(!lines)} aria-label="Switch chart type">
+          {lines ? 'View bars' : 'View trend'}
+        </button>
       </header>
       <p className="legend">
         <i />
         Active accounts <b>{selected.active}</b>
         <i />
         Registrations <b>{selected.registrations}</b>
+        <small>{range === '24h' ? selected.d.replace('T', ' ') : selected.d}</small>
       </p>
-      <div className="trend">
-        {days.map((x) => (
-          <button
-            key={x.d}
-            aria-pressed={selected.d === x.d}
-            aria-label={
-              date(x.d) + ', ' + x.active + ' active accounts, ' + x.registrations + ' registrations'
-            }
-            onFocus={() => pick(x.d)}
-            onClick={() => pick(x.d)}
-            onPointerEnter={(e) => {
-              if (e.pointerType === 'mouse') pick(x.d);
-            }}
-          >
-            <span className="bars">
-              {[x.active, x.registrations].map((n, i) => (
-                <i key={i} style={{ height: (100 * n) / max + '%' }} />
-              ))}
-            </span>
-            <small>{date(x.d)}</small>
-          </button>
-        ))}
+      <div className="scrollChart" ref={scroller}>
+        <div
+          className={lines ? 'trend lines' : 'trend'}
+          style={{
+            gridTemplateColumns: 'repeat(' + days.length + ',minmax(0,1fr))',
+            minWidth: days.length > 7 ? days.length * 43 : undefined,
+          }}
+        >
+          <div className="scale" aria-hidden="true">
+            <span>{max}</span>
+            <span>{max / 2}</span>
+            <span>0</span>
+          </div>
+          {lines && (
+            <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">
+              <defs>
+                <linearGradient id="wash" x2="0" y2="1">
+                  <stop stopColor="#ff2848" stopOpacity=".28" />
+                  <stop offset="1" stopColor="#ff2848" stopOpacity="0" />
+                </linearGradient>
+              </defs>
+              <path
+                d={line + ' L' + points[points.length - 1][0] + ',100 L' + points[0][0] + ',100 Z'}
+                fill="url(#wash)"
+              />
+              <path
+                d={line}
+                stroke="var(--red)"
+                strokeWidth="2.5"
+                vectorEffect="non-scaling-stroke"
+                strokeLinejoin="round"
+                fill="none"
+              />
+            </svg>
+          )}
+          {days.map((x, j) => (
+            <button
+              key={x.d}
+              aria-pressed={selected.d === x.d}
+              aria-label={
+                date(x.d) +
+                ', ' +
+                x.active +
+                ' active accounts, ' +
+                x.registrations +
+                ' registrations'
+              }
+              onFocus={() => pick(x.d)}
+              onClick={() => pick(x.d)}
+              onPointerEnter={(e) => {
+                if (e.pointerType === 'mouse') pick(x.d);
+              }}
+            >
+              <span className="bars">
+                {[x.active, x.registrations].map((n, i) => (
+                  <i
+                    key={i}
+                    style={{ height: (100 * n) / max + '%', animationDelay: (j % 7) * 65 + 'ms' }}
+                  />
+                ))}
+              </span>
+              <small>{date(x.d)}</small>
+            </button>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+function Audience({ stats }: { stats: Row }) {
+  const total = Number(stats.Accounts),
+    active = Number(stats['Active today']);
+  const share = total ? Math.min(1, active / total) : 0;
+  return (
+    <section className="audience">
+      <h2>Active today</h2>
+      <div>
+        <svg viewBox="0 0 100 100" aria-hidden="true">
+          <circle cx="50" cy="50" r="42" />
+          <circle
+            cx="50"
+            cy="50"
+            r="42"
+            pathLength="100"
+            strokeDasharray="100"
+            strokeDashoffset={100 - share * 100}
+          />
+          <text x="50" y="56" textAnchor="middle">
+            {total ? Math.round(share * 100) + '%' : '—'}
+          </text>
+        </svg>
+        <div>
+          <b>
+            {active} of {total}
+          </b>
+          <p>Registered accounts active today</p>
+          <p>{stats['Online now']} online now</p>
+        </div>
       </div>
     </section>
   );
@@ -236,9 +350,13 @@ const labels: Record<string, string> = {
   close: 'Close post',
   remove: 'Remove message',
   resolve: 'Mark resolved',
+  warn: 'Email author',
 };
 type Choice = { operation: string; id: string; name: string };
 function Dashboard() {
+  const [message, compose] = useState('');
+  const [range, setRange] = useState<Period>('7d');
+  const drawer = useRef<HTMLDialogElement>(null);
   const [verified, verify] = useState(false);
   const [section, select] = useState<Section>('Overview'),
     [data, show] = useState<Data>(),
@@ -297,7 +415,7 @@ function Dashboard() {
       try {
         const passive = last.current <= sent.current;
         const tick = last.current;
-        const next = await request({ action: 'read', section, offset, query, passive });
+        const next = await request({ action: 'read', section, offset, query, passive, range });
         if (!cancelled) {
           verify(true);
           sent.current = tick;
@@ -323,7 +441,7 @@ function Dashboard() {
       clearInterval(timer);
       clearTimeout(first);
     };
-  }, [section, offset, query, revision, signed]);
+  }, [section, offset, query, revision, signed, range]);
   if (!signed) return <Login done={() => location.reload()} />;
   if (!verified)
     return (
@@ -335,6 +453,11 @@ function Dashboard() {
         </section>
       </main>
     );
+  function turnPage(next: number) {
+    show(undefined);
+    page(next);
+    window.scrollTo(0, 0);
+  }
   function reset() {
     show(undefined);
     page(0);
@@ -344,6 +467,11 @@ function Dashboard() {
     return (
       <button
         onClick={() => {
+          fail('');
+          if (operation === 'warn')
+            compose(
+              'After reviewing your post, we found that it violates our community guidelines regarding [specific rule]. Please remove the post and avoid repeating this behavior. Further violations may lead to suspension of your World access.',
+            );
           choose({ operation, id: String(id), name: String(name) });
           dialog.current?.showModal();
         }}
@@ -353,6 +481,50 @@ function Dashboard() {
     );
   }
   function table(rows: Row[], title: string) {
+    const roomCount = (row: Row, key: string) =>
+      data?.roomTracking !== 'Ready' && !row[key] ? '—' : (row[key] ?? '—');
+    if (rows.length && section === 'Users')
+      return (
+        <section className="directory">
+          {rows.map((r) => (
+            <details key={r.id}>
+              <summary>
+                <span className="identity">
+                  <b>
+                    {!!r.Online && <span className="presence">Online</span>}
+                    {r.Name}
+                  </b>
+                  <small>{r.Email}</small>
+                </span>
+                <span className="desktopInfo">
+                  <small>Last seen</small>
+                  {format('Last seen', r['Last seen']) || '—'}
+                </span>
+                <span className="desktopInfo">
+                  <small>Created / Joined</small>
+                  {roomCount(r, 'Created')} / {roomCount(r, 'Rooms joined')}
+                </span>
+                <span className="state" data-state={r['World access']}>
+                  {r['World access']}
+                </span>
+              </summary>
+              <div className="facts">
+                {Object.entries(r)
+                  .filter(([k]) => !['id', 'Name', 'Online', 'World access'].includes(k))
+                  .map(([k, v]) => (
+                    <div key={k}>
+                      <small>
+                        {k === 'Devices' ? 'Push devices' : k === 'Created' ? 'Rooms created' : k}
+                      </small>
+                      {['Created', 'Rooms joined'].includes(k) ? roomCount(r, k) : format(k, v)}
+                    </div>
+                  ))}
+                {action(r['World access'] === 'Suspended' ? 'restore' : 'suspend', r.id, r.Email)}
+              </div>
+            </details>
+          ))}
+        </section>
+      );
     const columns = Object.keys(rows[0] || {}).filter((k) => !['id', 'item', 'kind'].includes(k));
     return (
       <section>
@@ -360,7 +532,36 @@ function Dashboard() {
         {rows.length === 0 ? (
           <p>No records to show.</p>
         ) : (
-          <div className="table">
+          <div className={'table ' + section + (columns.length > 3 ? ' wide' : ' short')}>
+            {columns.length > 3 && (
+              <div className="compact">
+                {rows.map((r, i) => (
+                  <details key={r.id || r.Room || i}>
+                    <summary>
+                      <span className="identity">
+                        <b>
+                          {r.Title ?? r.Room ?? r.Channel} {r.Type}
+                        </b>
+                        <small>{r.Language ?? r.Platform ?? r.Outcome}</small>
+                      </span>
+                      <small>
+                        {r.Total ??
+                          (r.Online != null ? r.Online + ' online' : format('Posted', r.Posted))}
+                      </small>
+                    </summary>
+                    <div className="facts">
+                      {columns.map((k) => (
+                        <div key={k}>
+                          <small>{k}</small>
+                          {format(k, r[k])}
+                        </div>
+                      ))}
+                      {r.id && action('close', r.id, r.Title)}
+                    </div>
+                  </details>
+                ))}
+              </div>
+            )}
             <table>
               <thead>
                 <tr>
@@ -378,17 +579,7 @@ function Dashboard() {
                         {format(k, row[k])}
                       </td>
                     ))}
-                    {row.id && (
-                      <td data-label="Actions">
-                        {section === 'Users'
-                          ? action(
-                              row['World access'] === 'Suspended' ? 'restore' : 'suspend',
-                              row.id,
-                              row.Email,
-                            )
-                          : action('close', row.id, row.Title)}
-                      </td>
-                    )}
+                    {row.id && <td data-label="Actions">{action('close', row.id, row.Title)}</td>}
                   </tr>
                 ))}
               </tbody>
@@ -398,38 +589,66 @@ function Dashboard() {
       </section>
     );
   }
+  const navigation = (
+    <>
+      {brand}
+      <nav>
+        {(Object.keys(icons) as Section[]).map((k) => {
+          const Icon = icons[k];
+          return (
+            <button
+              key={k}
+              aria-current={section === k ? 'page' : undefined}
+              onClick={() => {
+                if (section !== k) {
+                  reset();
+                  select(k);
+                  search('');
+                  window.scrollTo(0, 0);
+                }
+                drawer.current?.close();
+              }}
+            >
+              <Icon size={17} />
+              {k}
+            </button>
+          );
+        })}
+      </nav>
+      <button className="logout" onClick={logout}>
+        <LogOut size={16} />
+        Sign out
+      </button>
+    </>
+  );
   return (
     <div className="shell">
-      <aside>
-        {brand}
-        <nav>
-          {(Object.keys(icons) as Section[]).map((k) => {
-            const Icon = icons[k];
-            return (
-              <button
-                key={k}
-                aria-current={section === k ? 'page' : undefined}
-                onClick={(e) => {
-                  if (section !== k) {
-                    reset();
-                    select(k);
-                    search('');
-                    window.scrollTo(0, 0);
-                  }
-                  e.currentTarget.scrollIntoView({ inline: 'nearest', block: 'nearest' });
-                }}
-              >
-                <Icon size={17} />
-                {k}
-              </button>
-            );
-          })}
-        </nav>
-        <button className="logout" onClick={logout}>
-          <LogOut size={16} />
-          Sign out
+      <aside>{navigation}</aside>
+      <div className="mobileBar">
+        <button aria-label="Open navigation" onClick={() => drawer.current?.showModal()}>
+          <Menu size={18} />
         </button>
-      </aside>
+        {brand}
+      </div>
+      <dialog
+        className="drawer"
+        ref={drawer}
+        aria-label="Navigation"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) drawer.current?.close();
+        }}
+      >
+        <div>
+          <button
+            className="dismiss"
+            aria-label="Close navigation"
+            onClick={() => drawer.current?.close()}
+          >
+            <X size={17} />
+          </button>
+          {navigation}
+        </div>
+      </dialog>
       <main>
         <header>
           <div>
@@ -441,6 +660,24 @@ function Dashboard() {
             {updated}
           </button>
         </header>
+        {section === 'Overview' && (
+          <div className="periods" role="group" aria-label="Chart period">
+            {(Object.keys(ranges) as Period[]).map((k) => (
+              <button
+                key={k}
+                aria-pressed={range === k}
+                onClick={() => {
+                  if (range !== k) {
+                    show(undefined);
+                    setRange(k);
+                  }
+                }}
+              >
+                {ranges[k]}
+              </button>
+            ))}
+          </div>
+        )}
         {section === 'Users' && (
           <label>
             <Search size={17} />
@@ -459,17 +696,60 @@ function Dashboard() {
         {!data && !error && <p role="status">Checking access and loading data…</p>}
         {data && (
           <>
+            {data.roomTracking && data.roomTracking !== 'Ready' && (
+              <p role="status" className="tracking">
+                {data.roomTracking === 'Missing'
+                  ? 'Room tracking has not started.'
+                  : 'Room tracking has stopped updating.'}{' '}
+                Room counts may be incomplete.
+              </p>
+            )}
             {data.stats && (
-              <div className="cards">
+              <div className={'cards ' + section}>
                 {Object.entries(data.stats).map(([k, v]) => (
                   <section key={k}>
-                    <small>{k}</small>
-                    <strong>{v ?? '—'}</strong>
+                    <small>{k === 'Returning today' ? 'Returning' : k}</small>
+                    <strong>
+                      {data.roomTracking &&
+                      data.roomTracking !== 'Ready' &&
+                      (k === 'Live rooms' ||
+                        k === 'Live participants' ||
+                        (section === 'Rooms' && !data.stats?.['Rooms tracked']))
+                        ? '—'
+                        : (v ?? '—')}
+                    </strong>
                   </section>
                 ))}
               </div>
             )}
-            {data.trend && <Trend days={data.trend} />}
+            {data.trend && (
+              <div className="analytics">
+                <Trend days={data.trend} range={range} />
+                {data.stats && <Audience stats={data.stats} />}
+              </div>
+            )}
+            {data.trend && table(data.rows, 'Recent registrations')}
+            {data.platforms?.length ? (
+              <section className="sources">
+                <h2>Last playback source per room</h2>
+                {data.platforms.map((r) => (
+                  <div key={r.Platform}>
+                    {r.Platform}
+                    <span>
+                      <i
+                        style={{
+                          width:
+                            (100 * Number(r.Rooms)) /
+                              data.platforms!.reduce((sum, v) => sum + Number(v.Rooms), 0) +
+                            '%',
+                        }}
+                      />
+                    </span>
+                    {r.Rooms}
+                  </div>
+                ))}
+              </section>
+            ) : null}
             {section === 'Reports' || section === 'Support' ? (
               <>
                 {!data.rows.length && <section>No submissions yet.</section>}
@@ -480,8 +760,10 @@ function Dashboard() {
                     </small>
                     {r.Contact && <h2>{r.Contact}</h2>}
                     <pre>{r.Message}</pre>
+                    {r.Warning && <p role="status">Author email · {r.Warning}</p>}
                     {r.Status !== 'resolved' && (
                       <footer>
+                        {r.postTitle && !r.Warning && action('warn', r.id, r.postTitle)}
                         {action('resolve', r.id, r.Category)}
                         {r.item && action(r.kind === 'post' ? 'close' : 'remove', r.item, r.item)}
                       </footer>
@@ -490,6 +772,7 @@ function Dashboard() {
                 ))}
               </>
             ) : (
+              !data.trend &&
               table(
                 data.rows,
                 section === 'Overview'
@@ -503,14 +786,14 @@ function Dashboard() {
                         : section,
               )
             )}
-            {data.platforms && table(data.platforms, 'Last playback source per room')}
+
             {data.issues && table(data.issues, 'Recent service errors')}
             {(!!offset || data.more) && (
               <footer>
-                <button disabled={!offset} onClick={() => page((n) => n - 30)}>
+                <button disabled={!offset} onClick={() => turnPage(offset - 30)}>
                   <ArrowLeft size={15} /> Previous
                 </button>
-                <button disabled={!data.more} onClick={() => page((n) => n + 30)}>
+                <button disabled={!data.more} onClick={() => turnPage(offset + 30)}>
                   Next <ArrowRight size={15} />
                 </button>
               </footer>
@@ -537,6 +820,22 @@ function Dashboard() {
             </button>
             <h2>{labels[choice.operation]}?</h2>
             <p>{choice.name}</p>
+            {choice.operation === 'warn' && (
+              <>
+                <p>
+                  Community guidelines notice · Sent only to the post author. Replace the bracketed
+                  rule before sending.
+                </p>
+                <textarea
+                  aria-label="Warning to post author"
+                  rows={7}
+                  maxLength={1500}
+                  value={message}
+                  onChange={(e) => compose(e.target.value)}
+                />
+                <p>Sending does not close the post or suspend the account.</p>
+              </>
+            )}
             {choice.operation === 'suspend' && (
               <p>
                 Suspension closes posts, cancels requests, disconnects friends and removes the World
@@ -551,13 +850,18 @@ function Dashboard() {
               </button>
               <button
                 className="primary"
-                disabled={busy}
+                disabled={
+                  busy ||
+                  (choice.operation === 'warn' &&
+                    (message.trim().length < 10 || message.includes('[specific rule]')))
+                }
                 onClick={async () => {
                   wait(true);
                   try {
                     await request({
                       action: 'change',
                       operation: choice.operation,
+                      ...(choice.operation === 'warn' ? { message } : {}),
                       id: choice.id,
                       confirm: true,
                     });
@@ -572,7 +876,7 @@ function Dashboard() {
                   }
                 }}
               >
-                {labels[choice.operation]}
+                {choice.operation === 'warn' ? 'Send warning email' : labels[choice.operation]}
               </button>
             </footer>
           </>

@@ -282,3 +282,13 @@ test('display name changes persist on the signed-in session only', async () => {
   assert.equal(await save(' Alex   Jay ', cookie), 200);
   assert.equal((await getSession(session.token)).user.displayName, 'Alex Jay');
 });
+
+test('first Google verification enables service email once and respects later opt-outs', async () => {
+  mockPayload = validGooglePayload({ sub: 'email-defaults', email: 'defaults@example.test' });
+  const { preferences } = await import('../backend/src/engagement/http.js');
+  const { user } = await loginWithGoogle({ credential: 'test-token' });
+  assert.deepEqual((await preferences(user.id)).sort(), ['digest','friends','invites','posts']);
+  await preferences(user.id, {category:'all', enabled:false});
+  await loginWithGoogle({ credential: 'test-token' });
+  assert.deepEqual(await preferences(user.id), []);
+});

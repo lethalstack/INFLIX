@@ -25,6 +25,8 @@ export function health(service, status) {
 }
 export async function presence(user, body) {
   const commands = [
+    stmt('INSERT OR IGNORE INTO admin_hours VALUES((unixepoch()+19800)/3600,?)', user),
+    stmt('DELETE FROM admin_hours WHERE hour < (unixepoch()+19800)/3600-24'),
     stmt(
       `INSERT INTO admin_activity VALUES(?,${day},unixepoch()) ON CONFLICT(account,day) DO UPDATE SET seen=unixepoch()`,
       user,
@@ -80,7 +82,7 @@ export function visit(socket, room, host) {
     live.set(id, entry);
     entry.sockets.set(visitor, { socket, code: room.code });
     trackState(room);
-    void safe([
+    return record([
       stmt(
         'INSERT OR IGNORE INTO admin_rooms(id,started,last_seen) VALUES(?,unixepoch(),unixepoch())',
         id,
@@ -91,8 +93,9 @@ export function visit(socket, room, host) {
         visitor,
         host ? 1 : 0,
       ),
-    ]);
-    socket.emit('activity:receipt', { visit: visitor, proof: hashAuthToken('visit:' + visitor) });
+    ]).then(() => {
+      if (socket.connected) socket.emit('activity:receipt', { visit: visitor, proof: hashAuthToken('visit:' + visitor) });
+    }).catch(() => console.warn('Room measurement unavailable'));
   } catch {
     return {};
   }
@@ -147,7 +150,13 @@ export function monitor(runtime) {
             process.env.GROQ_API_KEY || process.env.OPENROUTER_API_KEY ? 'Configured' : 'Check keys',
           ],
         ].map(([k, v]) => stmt('INSERT OR REPLACE INTO admin_health VALUES(?,?,unixepoch())', k, v));
-        if (cycles % 60 === 1)
+        if (cycles % 60 === 1) {
+          commands.push(
+            stmt(`INSERT OR IGNORE INTO admin_daily(day,active,registrations)
+            SELECT day,count(*),(SELECT count(*) FROM auth_users WHERE deleted_at IS NULL AND date(created_at,'unixepoch','+330 minutes')=a.day)
+            FROM admin_activity a WHERE day<${day} GROUP BY day`),
+          );
+          commands.push(stmt('DELETE FROM admin_hours WHERE hour < (unixepoch()+19800)/3600-24'));
           for (const [table, field, days] of [
             ['admin_activity', 'seen', 31],
             ['admin_rooms', 'last_seen', 31],
@@ -157,6 +166,7 @@ export function monitor(runtime) {
             commands.push(
               stmt('DELETE FROM ' + table + ' WHERE ' + field + '<unixepoch()-?', days * 86400),
             );
+        }
         await record(commands);
       }
     } catch {

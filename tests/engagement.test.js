@@ -16,7 +16,8 @@ const sql = (sql, ...args) => getAuthDb().execute({ sql, args });
 const opt = (user, category, enabled = true) =>
   preferences(user, { category, enabled }, now - day * 8);
 const post = {
-  action: 'save', acceptTerms:true,
+  action: 'save',
+  acceptTerms: true,
   title: 'Jersey <b>',
   genre: 'Action',
   language: 'English',
@@ -149,7 +150,7 @@ test('friend posts take priority, ordinary presence never triggers email', async
   await worldAction('a', { action: 'accept', id: pair }, () => now);
   await worldAction('a', { action: 'close', id }, () => now);
   await worldAction('a', { action: 'profile', name: 'Alex', visible: true }, () => now);
-  await worldAction('a', { action: 'heartbeat' }, () => now + day);
+  await worldAction('a', { action: 'heartbeat' }, () => now + 1000);
   assert.equal(await mailTick(config, send, now + day), undefined);
   await opt('b', 'posts');
   await worldAction('a', { ...post, title: 'Next' }, () => now + day);
@@ -175,7 +176,7 @@ test('Railway runner starts only when configured and sends a real queued event t
   t.after(stop);
   for (let i = 0; i < 100; i++) {
     if ((await sql("SELECT id FROM email_jobs WHERE state='accepted'")).rows.length) break;
-    await new Promise(resolve => setTimeout(resolve, 20));
+    await new Promise((resolve) => setTimeout(resolve, 20));
   }
   assert.equal(calls.length, 1);
   assert.deepEqual(calls[0].to, ['b@example.com']);
@@ -185,4 +186,82 @@ test('one notification switch controls optional email without opting into promot
   await opt('b', 'all', false);
   assert.deepEqual((await opt('b', 'all')).sort(), ['digest', 'friends', 'invites', 'posts']);
   assert.deepEqual(await opt('b', 'all', false), []);
+});
+
+test('friends receive a fresh visible online transition once, with email independent of push', async () => {
+  await worldAction('a', post, () => now);
+  const id = (await sql('SELECT id FROM world_posts')).rows[0].id;
+  await worldAction('b', { action: 'interest', id }, () => now);
+  const pair = (await sql('SELECT id FROM world_requests')).rows[0].id;
+  await worldAction('a', { action: 'accept', id: pair }, () => now);
+  await opt('b', 'friends');
+  await worldAction('a', { action: 'profile', name: 'Alex', visible: true }, () => now - 120000);
+  await sql("UPDATE world_profiles SET seen=? WHERE user='b'", now - 120000);
+  const key = process.env.VAPID_PUBLIC_KEY;
+  delete process.env.VAPID_PUBLIC_KEY;
+  try {
+    await worldAction('a', { action: 'heartbeat' }, () => now + 1);
+  } finally {
+    process.env.VAPID_PUBLIC_KEY = key;
+  }
+  await sql('UPDATE world_posts SET closed=1');
+  await sql("UPDATE world_profiles SET visible=0 WHERE user='a'");
+  await mailTick(config, send, now + 2);
+  assert.equal(calls.length, 0);
+  await sql("UPDATE world_profiles SET visible=1 WHERE user='a'");
+  assert.equal(await mailTick(config, send, now + 3), 'accepted');
+  assert.match(calls[0].subject, /came online/);
+  await sql("UPDATE world_online_alerts SET sent=? WHERE user='a'", now + 4);
+  await mailTick(config, send, now + 5);
+  assert.equal(calls.length, 1);
+});
+
+test('confirmed moderation notice only targets the reported author and cannot repeat', async () => {
+  const { warnAuthor } = await import('../backend/src/admin/warnings.js');
+  await worldAction('a', post, () => now);
+  const id = (await sql('SELECT id FROM world_posts')).rows[0].id;
+  await worldAction(
+    'b',
+    { action: 'report', kind: 'post', id, reason: 'private reason' },
+    () => now,
+  );
+  const report = (await sql("SELECT id FROM feedback WHERE message LIKE '[World report] %'"))
+    .rows[0].id;
+  const input = { id: report, message: 'Please remove <b>this post</b>.', to: 'other@example.com' };
+  const warn = (confirm) =>
+    warnAuthor({ ...input, confirm }, send, {
+      RESEND_API_KEY: 'test',
+      RESEND_FROM_EMAIL: config.from,
+    });
+  assert.ok(await warn(false));
+  assert.equal(calls.length, 0);
+  assert.equal(await warn(true), null);
+  assert.deepEqual(calls[0].to, ['a@example.com']);
+  assert.doesNotMatch(calls[0].html, /private reason|<b>this/);
+  assert.ok(await warn(true));
+  assert.equal(calls.length, 1);
+});
+
+test('hangout reminders respect the weekly digest budget and disabled reminders', async () => {
+  await opt('b', 'digest');
+  await sql("INSERT INTO push_engagement_history VALUES('b','2026-01-01','daytime',?)", now);
+  await sql("INSERT INTO push_engagement_preferences(account,enabled) VALUES('b',0)");
+  assert.equal(await mailTick(config, send, now), undefined);
+  await sql("UPDATE push_engagement_preferences SET enabled=1 WHERE account='b'");
+  assert.equal(await mailTick(config, send, now), 'accepted');
+  assert.match(calls[0].subject, /watch party/);
+  await sql('UPDATE push_engagement_history SET queued=?', now + 2 * day);
+  assert.equal(await mailTick(config, send, now + 2 * day), undefined);
+});
+
+test('a burst of post pushes consumes at most three device slots in an hour', async () => {
+  await sql("INSERT INTO push_devices(endpoint,device,subscription,updated) VALUES('e','d','{}',0)");
+  await worldAction('a', post, () => now);
+  for (let i = 1; i <= 4; i++) {
+    await sql(`INSERT INTO push_jobs(device,event,payload,due,expires)
+      SELECT device,?,payload,due,expires FROM push_jobs ORDER BY id LIMIT 1`, 'post:' + i);
+  }
+  const delivered = [];
+  await deliverBatch(async (_, body) => delivered.push(body));
+  assert.equal(delivered.length, 3);
 });

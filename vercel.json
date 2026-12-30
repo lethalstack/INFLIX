@@ -62,16 +62,6 @@
       "destination": "/api/ai/sessions"
     },
     {
-      "source": "/",
-      "has": [
-        {
-          "type": "host",
-          "value": "admin.inflix.live"
-        }
-      ],
-      "destination": "/admin"
-    },
-    {
       "source": "/delete-account",
       "destination": "/"
     },
@@ -108,5 +98,18 @@
       "destination": "/"
     }
   ],
-  "cleanUrls": true
+  "cleanUrls": true,
+  "redirects": [
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "host",
+          "value": "admin.inflix.live"
+        }
+      ],
+      "destination": "/admin",
+      "permanent": false
+    }
+  ]
 }
