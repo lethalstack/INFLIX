@@ -1,0 +1,37 @@
+{
+  "explorer.compactFolders": false,
+  "explorer.sortOrder": "default",
+  "files.exclude": {
+    "**/.git": true,
+    "**/.DS_Store": true,
+    "**/node_modules": true,
+    "**/dist": true,
+    "**/.vercel": true,
+    "**/.gradle": true,
+    "**/test-results*": true,
+    "**/playwright-report": true,
+    "**/coverage": true,
+    "**/*.tsbuildinfo": true,
+    "**/*.log": true,
+    "**/inflix-dev.db*": true,
+    "android/build": true,
+    "android/app/build": true,
+    "android/local.properties": true,
+    "certs": true,
+    ".env": true,
+    ".env.local": true,
+    ".env.*.local": true,
+    "vite.railway.local.config.ts": true
+  },
+  "explorer.fileNesting.enabled": true,
+  "explorer.fileNesting.expand": false,
+  "explorer.fileNesting.patterns": {
+    "package.json": "package-lock.json",
+    "Dockerfile": ".dockerignore",
+    ".gitignore": ".gitattributes",
+    ".prettierrc.json": ".prettierignore",
+    "vite.config.ts": "tsconfig.json",
+    "playwright.config.ts": "playwright.calls.config.ts",
+    "*.tsx": "${capture}.css"
+  }
+}
