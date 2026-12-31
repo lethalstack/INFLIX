@@ -165,12 +165,17 @@ test('room measurements deduplicate reconnects and require valid receipt for acc
   assert.equal((await dashboard({ section: 'Overview' })).stats['Online now'], 1);
   const user = async () => (await dashboard({ section: 'Users' })).rows.find(r=>r.id==='u');
   assert.equal((await user()).Online, 1);
+  assert.equal((await dashboard({ section: 'Users' })).rows[0].id, 'u');
   assert.equal((await user()).Created, 1);
   await run("INSERT INTO admin_rooms(id,started,last_seen) VALUES('other',unixepoch(),unixepoch())");
   await run("INSERT INTO admin_visits VALUES('other','a',0,unixepoch(),'u'),('other','b',0,unixepoch(),'u'),('anonymous','c',0,unixepoch(),'u')");
   assert.equal((await user())['Rooms joined'], 1);
   await run("UPDATE admin_activity SET seen=unixepoch()-181 WHERE account='u'");
   assert.equal((await user()).Online, 0);
+  await run("UPDATE auth_users SET created_at=unixepoch()-900 WHERE id='u'");
+  assert.equal((await dashboard({ section: 'Users' })).rows[0].id, 'o');
+  await run("UPDATE auth_users SET created_at=unixepoch()-600 WHERE id='o'");
+  assert.equal((await dashboard({ section: 'Users' })).rows[0].id, 'u');
   assert.ok(getAuthDb());
 });
 

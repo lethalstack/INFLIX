@@ -39,7 +39,7 @@ async function joinRoom(page: Page, url: string, name = 'Rahul') {
   await expect(page.getByText('2 online')).toBeVisible();
 }
 async function addFixture(page: Page) {
-  await page.getByRole('button', { name: 'Dive IN' }).click();
+  await page.getByRole('button', { name: 'Upload file' }).click();
   await page.getByLabel('Media link').fill('https://media.example.test/flower.mp4');
   await page.getByLabel('Give it a title').fill('A moment in the garden');
   await page.getByRole('button', { name: 'Add to our queue' }).click();
@@ -608,7 +608,7 @@ for (const mobile of firefoxViewer ? [false] : [false, true]) {
       const guest = await context.newPage();
       await joinRoom(guest, url);
 
-      await page.getByRole('button', { name: 'Dive IN' }).click();
+      await page.getByRole('button', { name: 'Upload file' }).click();
       await page.getByRole('tab', { name: 'Play without uploading' }).click();
       await page.getByLabel('Video or song').setInputFiles(fixture);
       await page.getByRole('button', { name: 'Add to our queue' }).click();
@@ -670,7 +670,7 @@ test('when the sharer is away, someone with the same file can play their own cop
   const context = await browser.newContext();
   const guest = await context.newPage();
 
-  await page.getByRole('button', { name: 'Dive IN' }).click();
+  await page.getByRole('button', { name: 'Upload file' }).click();
   await page.getByRole('tab', { name: 'Play without uploading' }).click();
   await page.getByLabel('Video or song').setInputFiles(fixture);
   await page.getByRole('button', { name: 'Add to our queue' }).click();
@@ -730,7 +730,7 @@ test('peer file ranges remain byte-exact with latency, reconnection, cancellatio
     });
     const guest = await context.newPage();
     await joinRoom(guest, url);
-    await page.getByRole('button', { name: 'Dive IN' }).click();
+    await page.getByRole('button', { name: 'Upload file' }).click();
     await page.getByRole('tab', { name: 'Play without uploading' }).click();
     await page
       .getByLabel('Video or song')
@@ -820,7 +820,7 @@ test('stream clock corrections wait for buffered data but host seeks still apply
   try {
     const guest = await context.newPage();
     await joinRoom(guest, url);
-    await page.getByRole('button', { name: 'Dive IN' }).click();
+    await page.getByRole('button', { name: 'Upload file' }).click();
     await page.getByRole('tab', { name: 'Play without uploading' }).click();
     await page.getByLabel('Video or song').setInputFiles(fixture);
     await page.getByRole('button', { name: 'Add to our queue' }).click();
@@ -1396,7 +1396,7 @@ test('removing active P2P media releases its local URL and allows re-adding', as
     const guest = await context.newPage();
     await joinRoom(guest, roomUrl);
 
-    await page.getByRole('button', { name: 'Dive IN' }).click();
+    await page.getByRole('button', { name: 'Upload file' }).click();
     await page.getByRole('tab', { name: 'Play without uploading' }).click();
     await page.getByLabel('Video or song').setInputFiles(fixture);
     await page.getByRole('button', { name: 'Add to our queue' }).click();
@@ -1450,7 +1450,7 @@ test('removing active P2P media releases its local URL and allows re-adding', as
       }
     }, oldSrc)).toBe(true);
 
-    await page.getByRole('button', { name: 'Dive IN' }).click();
+    await page.getByRole('button', { name: 'Upload file' }).click();
     await page.getByRole('tab', { name: 'Play without uploading' }).click();
     await page.getByLabel('Video or song').setInputFiles(fixture);
     await page.getByRole('button', { name: 'Add to our queue' }).click();
@@ -2183,7 +2183,7 @@ for (const width of [390, 1440]) {
     await page.screenshot({path:test.info().outputPath('hero.png')});
     await createRoom(page);
     await addFixture(page);
-    const queue = page.locator('.room-dock [title="Queue"]');
+    const queue = page.locator('.room-dock [title="Watch"]');
     if (await queue.getAttribute('aria-pressed') === 'true') await queue.click();
     const video = page.locator('.player-screen video');
     await video.click({position:{x:55,y:95}});
@@ -2248,11 +2248,11 @@ test('a phone guest and desktop host alternate local files across a queue bounda
       });
       await device.getByRole('button', { name: 'Add to our queue' }).click();
     };
-    await add(phone, 'Dive IN', 'phone.mp4');
+    await add(phone, 'Upload file', 'phone.mp4');
     const video = (device: Page) => device.locator('.player-screen video');
     await expect.poll(() => video(page).evaluate((el: HTMLVideoElement) =>
       el.src.includes('/p2p/') && el.readyState >= 3)).toBe(true);
-    await page.locator('.room-dock').getByRole('button', { name: 'Queue', exact: true }).click();
+    await page.locator('.room-dock').getByRole('button', { name: 'Watch', exact: true }).click();
     await add(page, 'Add media', 'desktop.mp4');
     await expect(page.locator('.queue-item')).toHaveCount(2);
     await expect.poll(() => page.locator('.queue-art img').evaluateAll(images =>
@@ -2340,7 +2340,7 @@ test('mobile widths keep install, room controls, join notice and both media sour
     await expect(page.locator('.room-dock')).toBeInViewport({ ratio: 1 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth), String(width)).toBeLessThanOrEqual(width);
   }
-  await page.getByRole('button', { name: 'Dive IN' }).click();
+  await page.getByRole('button', { name: 'Upload file' }).click();
   for (const name of ['Paste a link', 'Play without uploading']) {
     await page.getByRole('tab', { name }).click();
     for (const width of widths) {
@@ -2387,7 +2387,7 @@ test('touch phone panels and unread badge fit across rotation and breakpoints', 
     await phone.mouse.up();
     await expect(popup).toHaveCount(0, {timeout: 1000});
     await expect(badge).toHaveText('1');
-    for (const name of ['People', 'Queue', 'Video', 'Chat']) {
+    for (const name of ['People', 'Watch', 'Video', 'Chat']) {
       await phone.locator(`.room-dock [title="${name}"]`).tap();
       await expect(phone.locator('.room-drawer.open')).toBeVisible();
       for (const [width, height] of [[320,568],[360,740],[393,852],[412,915],[480,960],[540,820],[640,880],[641,880],[744,1024],[915,412],[430,932]]) {
@@ -2471,7 +2471,7 @@ for (const device of ['iPhone', 'iPad']) {
         expect((await close.boundingBox())!.y).toBeLessThan((await banner.boundingBox())!.y);
       }
       await createRoom(phone);
-      await phone.getByRole('button', { name: 'Dive IN' }).click();
+      await phone.getByRole('button', { name: 'Upload file' }).click();
       for (const [width, height] of sizes) {
         await phone.setViewportSize({ width, height });
         await expect(phone.locator('.media-modal')).toBeInViewport({ ratio: 0.99 });

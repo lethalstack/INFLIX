@@ -30,7 +30,7 @@ test('room account click offers signup through sign in and returns to the same r
   await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible();
   await page.getByRole('button', { name: /Back to INFLIX/ }).click();
   await expect(page).toHaveURL(url);
-  await expect(page.getByRole('button', { name: 'Dive IN' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Upload file' })).toBeVisible();
 });
 
 for (const mobile of [false, true]) {
@@ -101,7 +101,7 @@ test.describe('mobile room account and screenshots', () => {
       Object.defineProperty(navigator.mediaDevices, 'getDisplayMedia', { value: undefined });
     });
     await createRoom(page);
-    await page.getByRole('button', { name: 'Dive IN' }).tap();
+    await page.getByRole('button', { name: 'Upload file' }).tap();
     await page.getByLabel('Media link').fill('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
     await page.getByLabel('Give it a title').fill('Test video');
     await page.getByRole('button', { name: 'Add to our queue' }).tap();
@@ -117,7 +117,7 @@ test.describe('mobile room account and screenshots', () => {
 
 test('desktop YouTube capture prefers the tab and stops sharing after one frame', async ({ page }) => {
   await createRoom(page);
-  await page.getByRole('button', { name: 'Dive IN' }).click();
+  await page.getByRole('button', { name: 'Upload file' }).click();
   await page.getByLabel('Media link').fill('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
   await page.getByLabel('Give it a title').fill('Test video');
   await page.getByRole('button', { name: 'Add to our queue' }).click();

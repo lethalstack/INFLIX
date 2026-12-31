@@ -33,8 +33,9 @@ type Site = {
 type Setup = (
   mount: HTMLElement,
   url: URL,
-  emit: (status: Status) => void,
+  emit: (status: Status, nativeToggle?: boolean) => void,
   fail: (message: string) => void,
+  blocked: () => void,
 ) => Promise<Site>;
 
 export function embedFor(link: string): Embed | null {
@@ -143,6 +144,8 @@ const vimeo: Setup = async (mount, url, emit, fail) => {
   await loadScript('https://player.vimeo.com/api/player.js');
   const player = new (window as any).Vimeo.Player(mount, {
     url: url.href,
+    // Let Vimeo paint opaque black bars when the room is taller than the video.
+    transparent: false,
     controls: false,
     playsinline: true,
     autopause: false,
@@ -187,8 +190,23 @@ const vimeo: Setup = async (mount, url, emit, fail) => {
     if (error.name === 'PrivacyError' || error.name === 'NotFoundError')
       fail('This Vimeo video is private, removed, or can’t play on other websites.');
   });
-  await player.ready();
-  duration = await player.getDuration();
+  // A Vimeo connection denial can leave the iframe without an SDK handshake.
+  let deadline: number | undefined;
+  try {
+    duration = await Promise.race([
+      player.ready().then(() => player.getDuration()),
+      new Promise<never>((_, reject) => {
+        deadline = window.setTimeout(() => reject(new Error(
+          'Vimeo didn’t load. Check your connection or try another video.',
+        )), 20000);
+      }),
+    ]);
+  } catch (error) {
+    void player.destroy().catch(() => {});
+    throw error;
+  } finally {
+    window.clearTimeout(deadline);
+  }
   return {
     play: () => player.play(),
     pause: () => void player.pause().catch(() => {}),
@@ -213,7 +231,7 @@ const vimeo: Setup = async (mount, url, emit, fail) => {
 };
 
 
-const twitch: Setup = async (mount, url, emit) => {
+const twitch: Setup = async (mount, url, emit, _fail, blocked) => {
   await loadScript('https://player.twitch.tv/js/embed/v1.js');
 
   const Twitch = (window as any).Twitch;
@@ -225,7 +243,6 @@ const twitch: Setup = async (mount, url, emit) => {
     width: '100%',
     height: '100%',
     autoplay: false,
-    controls: false,
   });
 
   await new Promise<void>((resolve) =>
@@ -233,21 +250,25 @@ const twitch: Setup = async (mount, url, emit) => {
   );
 
 
-  player.addEventListener(Twitch.Player.PLAY, () => emit('buffering'));
+  // PLAY arrives before PLAYING. Keep the room's pause correction from
+  // interrupting a viewer who has just pressed the native resume button.
+  player.addEventListener(Twitch.Player.PLAY, () => emit('buffering', true));
 
   player.addEventListener(Twitch.Player.PLAYING, () => emit('playing'));
 
-  player.addEventListener(Twitch.Player.PLAYBACK_BLOCKED, () => {
-    console.warn('[Twitch] Playback was blocked.');
-  });
+  player.addEventListener(Twitch.Player.PLAYBACK_BLOCKED, blocked);
 
-  player.addEventListener(Twitch.Player.PAUSE, () => emit('paused'));
+  if (video) {
+    // The shared engine suppresses echoes of seeks initiated by room synchronization.
+    player.addEventListener(Twitch.Player.SEEK, () => emit(player.isPaused() ? 'paused' : 'playing'));
+  }
+  player.addEventListener(Twitch.Player.PAUSE, () => emit('paused', true));
   player.addEventListener(Twitch.Player.ENDED, () => emit('ended'));
 
   return {
     play: () => player.play(),
     pause: () => player.pause(),
-    seek: (seconds) => player.seek(seconds),
+    seek: (seconds) => { if (video) player.seek(seconds); },
     time: () => player.getCurrentTime(),
 
     // A live channel has no length.
@@ -368,6 +389,7 @@ export async function createEmbedEngine(
     // A YT_STATE value; `automatic` when the change is our own doing rather than the viewer's.
     state: (state: number, automatic: boolean) => void;
     error: (message: string) => void;
+    twitchBlocked?: () => void;
   },
   signal?: AbortSignal,
 ): Promise<YouTubeEngine> {
@@ -383,19 +405,29 @@ mount.className =
     rate = 1,
     sought = { position: 0, at: 0 },
     pausePending = false,
-    pending: { promise: Promise<void>; done: (ok: boolean) => void; timer: number } | null = null;
-  const emit = (next: Status) => {
-    const automatic =
-      !!pending || Date.now() - sought.at < 1500 || (pausePending && next === 'paused');
+    pending: { promise: Promise<void>; done: (ok: boolean, error?: Error) => void; timer: number } | null = null;
+  const emit = (next: Status, nativeToggle = false) => {
+    // A recent seek only suppresses position echoes, not a native Twitch
+    // toggle. A pending play must not swallow an explicit pause either.
+    const automatic = nativeToggle
+      ? next === 'paused' ? pausePending : !!pending
+      : !!pending || Date.now() - sought.at < 1500 || (pausePending && next === 'paused');
     status = next;
     if (next === 'paused') pausePending = false;
     if (next === 'playing') pending?.done(true);
     on.state(STATES[next], automatic);
+    if (nativeToggle && next === 'paused') pending?.done(false);
+  };
+  const playbackBlocked = () => {
+    if (!pending || signal?.aborted) return;
+    status = 'paused';
+    pending.done(false, new DOMException('Tap Play in Twitch', 'TwitchPlaybackBlocked'));
+    on.twitchBlocked?.();
   };
   const site = await sites[embed.site](mount, new URL(embed.url), emit, (message) => {
     pending?.done(false);
     on.error(message);
-  });
+  }, playbackBlocked);
   if (signal?.aborted) {
     site.destroy();
     throw new DOMException('Player was removed.', 'AbortError');
@@ -435,16 +467,17 @@ mount.className =
       const check = () => {
         if (!pending) return;
         if (status === 'buffering') pending.timer = window.setTimeout(check, 8000);
+        else if (embed.site === 'twitch' && status !== 'playing') playbackBlocked();
         else pending.done(status === 'playing');
       };
       pending = {
         promise,
-        timer: window.setTimeout(check, 8000),
-        done(ok) {
+        timer: window.setTimeout(check, embed.site === 'twitch' ? 3000 : 8000),
+        done(ok, error) {
           if (pending) clearTimeout(pending.timer);
           pending = null;
           if (ok) resolve();
-          else reject(new Error('Playback was blocked.'));
+          else reject(error ?? new Error('Playback was blocked.'));
         },
       };
       Promise.resolve(site.play()).catch(() => pending?.done(false));

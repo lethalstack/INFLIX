@@ -46,7 +46,7 @@ type Data = {
 const notes: Record<Section, string> = {
   Overview: 'Signed-in activity · Online within 3 minutes · India time',
   Users:
-    'Online within 3 minutes · Distinct rooms in 31 days · Devices count linked push subscriptions.',
+    'Online first (last 3 minutes) · Sorted by recent activity or signup · Room counts cover 31 days.',
   Rooms: 'Anonymous rooms · Sampled once a minute · Play time is an estimate.',
   World: 'Public posts and community activity',
   Reports: 'Only evidence submitted for review is shown here.',
@@ -435,7 +435,7 @@ function Dashboard() {
     const first = setTimeout(load, query ? 300 : 0);
     const timer = setInterval(() => {
       if (!document.hidden && !dialog.current?.open) void load();
-    }, 60000);
+    }, section === 'Users' ? 15000 : 60000);
     return () => {
       cancelled = true;
       clearInterval(timer);

@@ -103,7 +103,7 @@ async function hostRoom(page: Page) {
   await page.getByLabel('Your name').fill('Host');
   await page.getByRole('button', { name: 'Create my room' }).click();
   await expect(page).toHaveURL(/\/room\/[A-Z2-9]{6}$/);
-  await page.getByRole('button', { name: 'Dive IN' }).click();
+  await page.getByRole('button', { name: 'Upload file' }).click();
   await page.getByLabel('Media link').fill('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
   await page.getByLabel('Give it a title').fill('Mobile sync regression');
   await page.getByRole('button', { name: 'Add to our queue' }).click();
@@ -250,7 +250,7 @@ test('YouTube autoplay is opt-in and a host can cancel or continue', async ({ pa
   };
   await end();
   await expect(page.locator('.yt-next')).toHaveCount(0);
-  await page.locator('.yt-tabs button').last().click();
+  await page.getByRole('button', { name: 'YouTube', exact: true }).click();
   const toggle = page.getByRole('switch', { name: 'Autoplay' });
   await expect(toggle).toHaveAttribute('aria-checked', 'false');
   await toggle.click();

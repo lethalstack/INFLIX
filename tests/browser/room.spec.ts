@@ -39,7 +39,7 @@ async function enter(page: Page, name: string, url?: string) {
 }
 async function addVideo(page: Page, title: string) {
   await page
-    .getByRole('button', { name: /Add media|Dive IN/ })
+    .getByRole('button', { name: /Add media|Upload file/ })
     .first()
     .click();
   await page.getByLabel('Media link').fill('https://media.example.test/flower.mp4');
@@ -255,7 +255,7 @@ test('a new message or a friend on the call pops up, with a way to open the chat
   await enter(page, 'Asha');
   const guest = await (await browser.newContext()).newPage();
   await enter(guest, 'Bina', page.url());
-  await page.locator('.room-dock').getByRole('button', { name: /Queue/ }).click();
+  await page.locator('.room-dock').getByRole('button', { name: /Watch/ }).click();
 
   await guest.locator('.room-dock').getByText('Chat').click();
   await guest.getByRole('textbox', { name: 'Message your room' }).fill('Popcorn ready?');
@@ -336,11 +336,11 @@ test('only the host controls media, and can let someone add to the queue', async
   const guest = await guestContext.newPage();
   await enter(guest, 'Bina', page.url());
 
-  await expect(guest.getByRole('button', { name: 'Dive IN' })).toHaveCount(0);
+  await expect(guest.getByRole('button', { name: 'Upload file' })).toHaveCount(0);
   await page.locator('.room-dock').getByRole('button', { name: /People/ }).click();
   await page.getByLabel('Manage Bina').click();
   await page.getByRole('button', { name: 'Let them add to queue' }).click();
-  await expect(guest.getByRole('button', { name: 'Dive IN' })).toBeEnabled();
+  await expect(guest.getByRole('button', { name: 'Upload file' })).toBeEnabled();
 
   await addVideo(guest, 'Bina’s pick');
   await currentTitle(page, 'Bina’s pick');
@@ -806,7 +806,7 @@ test('blocked peer routes still deliver local video and a changing screen previe
       RTCPeerConnection.prototype.setLocalDescription = async () => { throw new Error('Blocked peer route'); };
     });
     await enter(phone, 'Viewer', page.url());
-    await page.getByRole('button', {name: 'Dive IN'}).click();
+    await page.getByRole('button', {name: 'Upload file'}).click();
     await page.getByRole('tab', {name: 'Play without uploading'}).click();
     await page.getByLabel('Video or song').setInputFiles(path.resolve('tests/fixtures/flower.mp4'));
     await page.getByRole('button', {name: 'Add to our queue'}).click();
@@ -890,7 +890,7 @@ for (const route of ['high latency relay', 'stalled direct channel'])
         };
       }, route === 'stalled direct channel');
       await enter(phone, 'Viewer', page.url());
-      await page.getByRole('button', { name: 'Dive IN' }).click();
+      await page.getByRole('button', { name: 'Upload file' }).click();
       await page.getByRole('tab', { name: 'Play without uploading' }).click();
       await page.getByLabel('Video or song').setInputFiles(fixture!);
       await page.getByRole('button', { name: 'Add to our queue' }).click();
@@ -991,7 +991,7 @@ test.describe.parallel('movie endurance', () => {
         );
         await enter(source, 'Host');
         await enter(viewer, 'Viewer', source.url());
-        await source.getByRole('button', { name: 'Dive IN' }).click();
+        await source.getByRole('button', { name: 'Upload file' }).click();
         await source.getByRole('tab', { name: 'Play without uploading' }).click();
         await source.getByLabel('Video or song').setInputFiles(fixture!);
         await source.getByRole('button', { name: 'Add to our queue' }).click();
@@ -1119,7 +1119,7 @@ for (const offline of [false, true])
       try {
         await enter(page, 'Host');
         await enter(second, 'Second', page.url());
-        await page.getByRole('button', { name: 'Dive IN' }).click();
+        await page.getByRole('button', { name: 'Upload file' }).click();
         await page.getByRole('tab', { name: 'Play without uploading' }).click();
         await page.getByLabel('Video or song').setInputFiles(fixture!);
         await page.getByRole('button', { name: 'Add to our queue' }).click();
@@ -1209,7 +1209,7 @@ test('a restricted preload on a phone never blocks host play or resume', async (
         },
       });
     });
-    await page.getByRole('button', { name: 'Dive IN' }).click();
+    await page.getByRole('button', { name: 'Upload file' }).click();
     await page.getByRole('tab', { name: 'Play without uploading' }).click();
     await page.getByLabel('Video or song').setInputFiles('tests/fixtures/flower.mp4');
     await page.getByRole('button', { name: 'Add to our queue' }).click();
@@ -1242,7 +1242,7 @@ test('a solo host keeps watching when a phone joins after one minute', async ({ 
   const position = (p: Page) => video(p).evaluate((v: HTMLVideoElement) => v.currentTime);
   try {
     await enter(page, 'Host');
-    await page.getByRole('button', { name: 'Dive IN' }).click();
+    await page.getByRole('button', { name: 'Upload file' }).click();
     await page.getByRole('tab', { name: 'Play without uploading' }).click();
     await page.getByLabel('Video or song').setInputFiles(fixture!);
     await page.getByRole('button', { name: 'Add to our queue' }).click();
@@ -1280,7 +1280,7 @@ test('ten people start a local movie together without individual play clicks', a
       guests.push(guest);
       await enter(guest, 'Guest ' + i, page.url());
     }
-    await page.getByRole('button', { name: 'Dive IN' }).click();
+    await page.getByRole('button', { name: 'Upload file' }).click();
     await page.getByRole('tab', { name: 'Play without uploading' }).click();
     await page.getByLabel('Video or song').setInputFiles(fixture!);
     await page.getByRole('button', { name: 'Add to our queue' }).click();

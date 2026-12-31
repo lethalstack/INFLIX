@@ -1,4 +1,5 @@
-import { UpNext } from './YouTubePanel';
+import { sections } from './world/sections';
+import { ProviderMark, UpNext, type DiscoveryTab } from './YouTubePanel';
 import RotateDevice from './RotateDevice';
 import { MediaLoading } from './Loading';
 import { useRoomBack } from './useRoomBack';
@@ -69,7 +70,15 @@ const QUALITY_LABELS: Record<string, string> = {
   large: '480p',
 };
 
+const watchPrompts = {
+  Queue: ['So, what are we watching tonight?', 'Find watch partners, explore videos or bring your own.'],
+  YouTube: ['Watch YouTube together', 'Watch videos, movies and live streams together.'],
+  Vimeo: ['Discover Vimeo in 4K', 'Watch short films and 4K videos together.'],
+  Twitch: ['Catch the action on Twitch', 'Watch your favorite streamers live with friends.'],
+};
+
 export default function Player({
+  watchTab,
   connected,
   room,
   meId,
@@ -79,6 +88,8 @@ export default function Player({
   isHost,
   autoplay,
   onAdd,
+  onWorld,
+  onExplore,
   notify,
   overlay,
   arrivals,
@@ -88,6 +99,7 @@ export default function Player({
   roomPanel = null,
   worldOpen,
 }: {
+  watchTab: DiscoveryTab;
   connected: boolean;
   room: Room;
   meId: string;
@@ -97,6 +109,8 @@ export default function Player({
   autoplay: boolean;
   isHost: boolean;
   onAdd: () => void;
+  onWorld: () => void;
+  onExplore: () => void;
   notify: (message: string) => void;
   // Shown over the video in fullscreen (chat).
   overlay?: React.ReactNode;
@@ -243,11 +257,26 @@ export default function Player({
   qualityRef.current = quality;
   const displayModeRef = useRef(displayMode);
   displayModeRef.current = displayMode;
+  const prompt = watchTab || 'Queue';
+  const description = !watchTab && !canAdd
+    ? 'Your host will start the video. Explore while you wait.'
+    : watchPrompts[prompt][1];
   const media = room.playlist.find((m) => m.id === room.currentId);
   const videoId = media ? youtubeId(media.url) : null;
 
   const embed = media && !videoId ? embedFor(media.url) : null;
   // A plain iframe: it has no player API, so it is shown but never synced or driven.
+  const twitch = embed?.site === 'twitch';
+  const [fitsTwitch, setFitsTwitch] = useState(false);
+  useEffect(() => {
+    const host = youtubeRef.current;
+    if (!host || !twitch) return;
+    const observer = new ResizeObserver(([{contentRect}]) => {
+      setFitsTwitch(contentRect.width >= 400 && contentRect.height >= 300);
+    });
+    observer.observe(host);
+    return () => { observer.disconnect(); setFitsTwitch(false); };
+  }, [twitch]);
   const plainEmbed = !!embed && !isSyncedEmbed(embed);
   const syncedEmbed = embed && isSyncedEmbed(embed) ? embed : null;
   const covered = !!media?.adult;
@@ -375,7 +404,7 @@ export default function Player({
     const engine = engineRef.current,
       target = state.current;
     // YouTube pauses itself when the page goes to the background; that isn't the owner's doing.
-    if (!engine || document.visibilityState !== 'visible' || Date.now() - shownAt.current < 1500)
+    if (!engine || document.visibilityState !== 'visible' || (!twitch && Date.now() - shownAt.current < 1500))
       return;
     const playing = value === YT_STATE.PLAYING,
       paused = value === YT_STATE.PAUSED;
@@ -387,6 +416,14 @@ export default function Player({
         ? (Math.max(0, Date.now() + offset.current - target.updatedAt) / 1000) * target.rate
         : 0);
     const time = engine.time();
+    if (twitch && engine.duration() === Infinity) {
+      // A live channel has no shared seek position.
+      if (playing === target.playing) return;
+      if (!canControl) return apply();
+      state.current = { ...target, playing, updatedAt: Date.now() + offset.current };
+      setPlayback(state.current);
+      return void update({ playing });
+    }
     const changed =
       (paused && target.playing) ||
       (playing && !target.playing) ||
@@ -483,7 +520,7 @@ export default function Player({
       ((newStreamTarget || settled) &&
       Math.abs(drift) >
         (target.playing
-          ? (streaming ? streamTolerance : nativePlayback ? 0.35 : 1.25)
+          ? (streaming ? streamTolerance : nativePlayback || engine.isShort?.() ? 0.35 : 1.25)
           : 0.1))
     ) {
       lastSeek.current = Date.now();
@@ -531,6 +568,7 @@ export default function Player({
           // A browser that won't start sound without a tap (someone who has just joined, say)
           // still starts a silent video: join in silently, and ask for a tap for the sound.
           if (
+            error?.name === 'TwitchPlaybackBlocked' ||
             silencedRef.current ||
             engineRef.current !== engine ||
             !state.current.playing ||
@@ -806,6 +844,11 @@ export default function Player({
     engineRef.current = null;
     const host = youtubeRef.current;
     if (!el || !host || !media || covered) return;
+    if (twitch && !fitsTwitch) {
+      host.replaceChildren();
+      setLoading(false);
+      return;
+    }
     const controller = new AbortController();
     let hls: Hls | undefined,
       youtube: YouTubeEngine | undefined,
@@ -862,11 +905,20 @@ export default function Player({
           if (value === YT_STATE.PLAYING) setBlocked(false);
           if (value === YT_STATE.ENDED) endedRef.current();
           if (value === YT_STATE.PAUSED) resumeHidden();
+          if (twitch && !automatic && value === YT_STATE.BUFFERING && !state.current.playing) {
+            youtubeActionRef.current(YT_STATE.PLAYING);
+          }
           if (joining) {
             lastSeek.current = 0;
             apply();
           } else if (!automatic && (value === YT_STATE.PLAYING || value === YT_STATE.PAUSED))
             youtubeActionRef.current(value);
+        },
+        twitchBlocked: () => {
+          if (disposed || !state.current.playing || blockedRef.current) return;
+          setLoading(false);
+          setBlocked(true);
+          notify('Tap Play in Twitch to join the room in sync.');
         },
         blocked: () => {
           if (disposed) return;
@@ -881,7 +933,8 @@ export default function Player({
         },
       };
       (videoId
-        ? createYouTubeEngine(host, videoId, events, controller.signal)
+        ? createYouTubeEngine(host, videoId, events, controller.signal,
+            /\/shorts\//i.test(media.url) || /#shorts?\b/i.test(media.title))
         : syncedEmbed
           ? createEmbedEngine(host, syncedEmbed, events, controller.signal)
           : Promise.reject(new Error('Unsupported embedded player.'))
@@ -959,7 +1012,7 @@ export default function Player({
       el.removeAttribute('src');
       el.load();
     };
-  }, [media?.url, media?.id, localSource, streamSrc, attempt, covered]);
+  }, [media?.url, media?.id, localSource, streamSrc, attempt, covered, twitch && fitsTwitch]);
   useEffect(() => {
     engineRef.current?.setVolume(volume, muted || silenced);
   }, [volume, muted, silenced, media?.id]);
@@ -1518,7 +1571,7 @@ export default function Player({
         onPointerDown={wake}
         onKeyDown={wake}
       >
-        {!aiOpen && !isFullscreen && (
+        {!twitch && !aiOpen && !isFullscreen && (
           <div className="inflix-ai-player-actions">
             {aiButtonVisible && (
               <button
@@ -1550,7 +1603,7 @@ export default function Player({
         {/* Keeps taps off YouTube's own player, so it behaves like the <video> below. While
             playback is blocked it steps aside: some phones only start after a tap on YouTube.
             Never over a plain iframe, whose own controls must stay clickable. */}
-        {embedded && !blocked && !plainEmbed && (
+        {!twitch && embedded && !blocked && !plainEmbed && (
           <div className="youtube-shield" onClick={revealControls} />
         )}
         <video
@@ -1601,21 +1654,39 @@ export default function Player({
           onClick={revealControls}
         />
         {!media && (
-          <div className="player-empty">
-            <h2>So, what are we watching tonight?</h2>
-
-            <p>
-              {canAdd
-                ? 'Choose a file or paste a link to start watching together.'
-                : 'The video will start here when your host picks something.'}
-            </p>
-
-            {canAdd && (
-              <button className="add-source" onClick={onAdd}>
-                Dive IN
-                <Upload size={17} aria-hidden="true" />
-              </button>
-            )}
+          <div className="player-empty" data-browsing={!!watchTab}>
+            <h2>
+              {Object.entries(watchPrompts).map(([tab, [title]]) => (
+                <span key={tab} aria-hidden={tab !== prompt}>{title}</span>
+              ))}
+            </h2>
+            <p><span>{description}</span></p>
+            <div className="shortcut-space" inert={!!watchTab}>
+              <div className="shortcut-stack">
+                <div className="room-shortcuts">
+                  <button onClick={onWorld}>
+                    Connect
+                    <span className="shortcut-cycle" aria-hidden="true">
+                      {sections.map(({ name, icon: Icon }) => <i key={name}><Icon /></i>)}
+                    </span>
+                  </button>
+                  <button onClick={onExplore}>
+                    Watch
+                    <span className="shortcut-cycle providers" aria-hidden="true">
+                      {(['YouTube', 'Twitch', 'Vimeo'] as const).map(provider => (
+                        <i key={provider}><ProviderMark provider={provider} /></i>
+                      ))}
+                    </span>
+                  </button>
+                </div>
+                {canAdd && (
+                  <button className="add-source" onClick={onAdd}>
+                    Upload file
+                    <Upload size={17} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
         )}
         {audio && (
@@ -1629,7 +1700,7 @@ export default function Player({
             <span>Good taste is better shared.</span>
           </div>
         )}
-        {!!media && !blocked && (!playback.playing || (showPause && !controlsHidden && !aiOpen && canControl)) && !error && !loading && !needsFile && !plainEmbed && !covered && (
+        {!twitch && !!media && !blocked && (!playback.playing || (showPause && !controlsHidden && !aiOpen && canControl)) && !error && !loading && !needsFile && !plainEmbed && !covered && (
           <button
             className={embedded ? 'center-play center-play-embed' : 'center-play'}
             onClick={toggle}
@@ -1645,11 +1716,11 @@ export default function Player({
             {playback.playing && !blocked ? <Pause size={24} fill="currentColor" /> : <Play size={29} fill="currentColor" />}
           </button>
         )}
-        {loading && !blocked && !error && media && !needsFile && !covered && (
+        {!twitch && loading && !blocked && !error && media && !needsFile && !covered && (
           <MediaLoading message={streamSrc && sharer
             ? `Streaming from ${sharer.name}’s device…` : 'Loading video…'} />
         )}
-        {syncing && !loading && !error && (
+        {!twitch && syncing && !loading && !error && (
           <span className="player-sync"><MediaLoading message="Syncing playback…" /></span>
         )}
         {error && !needsFile && (
@@ -1696,20 +1767,26 @@ export default function Player({
             <h3>Unsupported source</h3>
           </div>
         )}
-        {blocked && !error && !needsFile && media && (
+        {!twitch && blocked && !error && !needsFile && media && (
           <button className="autoplay-prompt" onClick={toggle}>
             <Play size={16} />
             Tap to join playback on this device
           </button>
         )}
-        {silenced && !blocked && !error && !needsFile && media && playback.playing && (
+        {!twitch && silenced && !blocked && !error && !needsFile && media && playback.playing && (
           <button className="autoplay-prompt" onClick={() => setSilenced(false)}>
             <Volume2 size={16} />
             Tap for sound
           </button>
         )}
 
-        {plainEmbed ? (
+        {twitch ? (!fitsTwitch && media && (
+          <div className="player-error">
+            <p>Twitch needs at least 400 × 300 pixels. Rotate your device or enter fullscreen.</p>
+            <button className="button secondary" onClick={fullscreen}>{isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}</button>
+            <a href={media.url} target="_blank" rel="noreferrer">Open on Twitch</a>
+          </div>
+        )) : plainEmbed ? (
           <div className="player-controls plain-controls">
             <div className="control-row">
               <span style={{ flex: 1 }} />

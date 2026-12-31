@@ -7,7 +7,7 @@ async function host(page: Page) {
   await page.getByRole('main').getByRole('button', { name: 'Let’s hang out', exact: true }).tap();
   await page.getByLabel('Your name').fill('Light');
   await page.getByRole('button', { name: 'Create my room' }).tap();
-  await expect(page.getByRole('button', { name: 'Dive IN' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Upload file' })).toBeVisible();
 }
 
 test('mobile relaunch restores the same host and leaving cancels recovery', async ({
@@ -25,7 +25,7 @@ test('mobile relaunch restores the same host and leaving cancels recovery', asyn
   await fresh.clock.setFixedTime(new Date(Date.now() + 9 * 60_000));
   await fresh.goto('/');
   await expect(fresh).toHaveURL(url);
-  await expect(fresh.getByRole('button', { name: 'Dive IN' })).toBeVisible();
+  await expect(fresh.getByRole('button', { name: 'Upload file' })).toBeVisible();
   expect(await fresh.evaluate(() => sessionStorage.getItem('inflix-identity'))).toBe(identity);
   await fresh.getByRole('button', { name: 'Account menu' }).tap();
   await fresh.getByRole('button', { name: 'Leave room', exact: true }).tap();
@@ -59,7 +59,7 @@ test('queue shows the white reel and releases it on failure', async ({ page }) =
     await page.waitForTimeout(1500);
     await route.fulfill({ status: 400, json: { error: 'Test response' } });
   });
-  await page.getByRole('button', { name: 'Dive IN' }).tap();
+  await page.getByRole('button', { name: 'Upload file' }).tap();
   await page.getByLabel('Media link').fill('https://rumble.com/v123-test.html');
   await page.getByLabel('Give it a title').fill('Test video');
   const submit = page.getByRole('button', { name: 'Add to our queue' });
@@ -78,7 +78,7 @@ test('installed app has a recovery checkpoint before suspension and rejects expi
   await page.goto('/create');
   await page.getByLabel('Your name').fill('Light');
   await page.getByRole('button', { name: 'Create my room' }).tap();
-  await expect(page.getByRole('button', { name: 'Dive IN' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Upload file' })).toBeVisible();
   const url = page.url();
   const key = 'inflix-mobile-resume';
   const remaining = await page.evaluate(
@@ -90,12 +90,12 @@ test('installed app has a recovery checkpoint before suspension and rejects expi
   const fresh = await context.newPage();
   await fresh.goto('/');
   await expect(fresh).toHaveURL(url);
-  await expect(fresh.getByRole('button', { name: 'Dive IN' })).toBeVisible();
+  await expect(fresh.getByRole('button', { name: 'Upload file' })).toBeVisible();
   await fresh.close();
   const again = await context.newPage();
   await again.goto('/');
   await expect(again).toHaveURL(url);
-  await expect(again.getByRole('button', { name: 'Dive IN' })).toBeVisible();
+  await expect(again.getByRole('button', { name: 'Upload file' })).toBeVisible();
   await again.close();
   const expired = await context.newPage();
   await expired.addInitScript((k) => {

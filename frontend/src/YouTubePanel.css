@@ -1,4 +1,5 @@
 .queue-panel {
+  padding-top: 10px;
   container-type: inline-size;
 }
 .yt-tabs,
@@ -43,22 +44,35 @@
   padding: 3px;
   background: var(--mist);
   flex: 1;
-  max-width: 148px;
+  --provider-width: 38px;
+  max-width: 204px;
 }
 .yt-tabs:before {
   content: '';
   position: absolute;
   inset: 3px auto 3px 3px;
-  width: calc(100% - 54px);
+  width: calc(100% - 6px - 3 * var(--provider-width));
   background: #ffffff19;
   border-radius: inherit;
   transition:
     width 0.24s,
     left 0.24s;
 }
-.yt-tabs[data-open='true']:before {
-  left: calc(100% - 51px);
-  width: 48px;
+.yt-tabs[data-open='YouTube'] {
+  --remaining: 3;
+  --accent: #ff0033;
+}
+.yt-tabs[data-open='Vimeo'] {
+  --remaining: 2;
+  --accent: #1ab7ea;
+}
+.yt-tabs[data-open='Twitch'] {
+  --remaining: 1;
+  --accent: #a970ff;
+}
+.yt-tabs:not([data-open='queue']):before {
+  left: calc(100% - 3px - var(--remaining) * var(--provider-width));
+  width: var(--provider-width);
 }
 .yt-tabs button {
   position: relative;
@@ -72,13 +86,15 @@
 .yt-tabs button[aria-pressed='true'] {
   color: white;
 }
-.yt-tabs button:last-child {
-  flex: 0 0 48px;
+.yt-tabs button:not(:first-child) {
+  flex: 0 0 var(--provider-width);
 }
 .yt-tabs button[aria-pressed='true'] svg {
-  color: #ff0033;
+  color: var(--accent);
 }
 
+.yt-view .provider-source:is(:hover, :focus-visible),
+.yt-view .yt-add:focus-visible:not(:disabled),
 .yt-view button:hover:not(:disabled),
 .yt-view .yt-more,
 .yt-comment button {
@@ -141,6 +157,7 @@
   font-size: 12px;
   font-weight: 600;
 }
+.yt-tools > span { padding-inline: 12px; }
 .yt-tools button {
   padding-inline: 9px;
   min-height: 36px;
@@ -224,9 +241,10 @@
   text-overflow: ellipsis;
   font-size: 11px;
 }
-.yt-view .yt-add {
-  background: var(--mist);
-  border-radius: 50%;
+.yt-view .yt-video button.yt-add {
+  background: none;
+  box-shadow: none;
+  -webkit-tap-highlight-color: transparent;
   height: 34px;
   width: 34px;
 }
@@ -412,10 +430,11 @@
 }
 @container (max-width:360px) {
   .queue-panel .panel-title {
-    padding: 12px 10px;
     gap: 6px;
   }
   .yt-tabs {
+    --provider-width: 33px;
+    max-width: 176px;
     font-size: 11px;
   }
   .yt-view {
@@ -442,14 +461,12 @@
     animation: none;
   }
 }
-.queue-panel .panel-title {
-  padding-block: 5px 6px;
-}
 .yt-view {
   position: relative;
   isolation: isolate;
 }
 .yt-scroll {
+  border-radius: 18px 18px 0 0;
   scroll-padding-block: 86px 64px;
   scrollbar-width: none;
 }
@@ -498,7 +515,7 @@
   padding-top: 5px;
 }
 .yt-head .yt-tabs {
-  flex: 0 0 148px;
+  flex: 0 0 204px;
   transition:
     flex-basis 0.29s ease,
     opacity 0.18s;
@@ -521,7 +538,7 @@
 }
 @container (max-width: 360px) {
   .yt-head .yt-tabs {
-    flex-basis: 132px;
+    flex-basis: 176px;
   }
   .yt-head form button {
     width: 24px;
@@ -559,4 +576,50 @@
 }
 .yt-avatar img[hidden] {
   display: none;
+}
+
+.yt-view .provider-videos,
+.provider-source {
+  font-size: 11px;
+  color: var(--soft);
+  display: grid;
+  place-items: center;
+  min-width: 28px;
+  min-height: 34px;
+}
+.yt-thumb > svg:first-child {
+  opacity: 0.5;
+}
+@container (max-width: 330px) {
+  .queue-panel .panel-title .button span {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .yt-head:not(:has(form:focus-within)) form input::placeholder {
+    color: transparent;
+  }
+}
+.yt-view[data-live-chat='true'] .yt-scroll {
+  flex: none;
+}
+.yt-view[data-live-chat='true'] .yt-scroll > :not(.yt-bar) {
+  display: none;
+}
+.twitch-live-chat {
+  width: 100%;
+  min-height: 0;
+  flex: 1;
+  border: 0;
+  border-radius: 14px;
+  background: #18181b;
+}
+
+.queue-panel .panel-title {
+  padding: 5px 16px 10px;
+}
+@container (max-width: 360px) {
+  .queue-panel .panel-title { padding-inline: 10px; }
 }

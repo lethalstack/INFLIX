@@ -334,7 +334,7 @@ test('phone Back dismisses the active surface before asking to leave', async ({ 
     [page.locator('.room-dock [title="Chat"]'), page.getByLabel('Message your room')],
     [page.locator('.world-button'), page.locator('.world-panel')],
     [page.getByLabel('Open IZO'), page.locator('.inflix-ai.is-open')],
-    [page.getByRole('button', { name: 'Dive IN' }), page.getByLabel('Media link')],
+    [page.getByRole('button', { name: 'Upload file' }), page.getByLabel('Media link')],
   ] as const) {
     await button.click();
     await expect(surface).toBeVisible();

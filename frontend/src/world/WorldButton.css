@@ -1,4 +1,9 @@
-.world-button {
+.room-dock .dock-primary {
+  min-width: 0;
+  height: auto;
+}
+.world-button,
+.room-dock .dock-primary {
   position: relative;
   flex: none;
   display: grid;
@@ -8,28 +13,34 @@
   padding: 0;
   border: 0;
   border-radius: 50%;
-  color: var(--muted);
-  background: transparent;
   transition:
     color 200ms,
     background-color 200ms;
 }
-.world-button svg {
-  width: 24px;
-  height: 24px;
+.world-button {
+  margin-inline-end: -3px;
+  color: var(--muted);
+  background: transparent;
+}
+.room-controls .world-button svg,
+.room-controls .dock-primary svg.dock-explore {
+  width: 27px;
+  height: 27px;
+  stroke-width: 2;
 }
 .world-button[aria-pressed='true'] {
   color: #fa1235;
   background: transparent;
 }
 @media (max-width: 640px) {
-  .world-button svg {
-    width: 22px;
-    height: 22px;
+  .room-controls .world-button svg,
+  .room-controls .dock-primary svg.dock-explore {
+    width: 24px;
+    height: 24px;
   }
 }
 @media (max-width: 640px), (max-height: 560px) and (max-width: 1024px) {
-  .world-button {
+  .world-button, .room-dock .dock-primary {
     width: 38px;
   }
 }
@@ -42,7 +53,7 @@
   }
 }
 @media (max-width: 380px) {
-  .world-button {
+  .world-button, .room-dock .dock-primary {
     width: 36px;
   }
   .room-controls .dock-device-pill {
@@ -51,7 +62,7 @@
     gap: 0;
   }
   .room-controls .dock-icon {
-    width: min(28px, 9vw);
+    width: min(29px, 9vw);
   }
   .room-controls .dock-button svg {
     width: 17px;

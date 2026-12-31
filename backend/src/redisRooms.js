@@ -1,3 +1,4 @@
+import { providerDiscovery } from './providers.js';
 import { discovery } from './youtube.js';
 import {enabled,visit,trackState} from './admin/metrics.js';
 import { memberMessage } from './roomMessages.js';
@@ -31,6 +32,7 @@ import {
   positionAt,
   roomMedia,
   playDiscovery,
+  playProvider,
 } from './rooms.js';
 import { deleteUploads, droppedUploads, sameSecret } from './uploads.js';
 import { createAiSessionStore } from './ai/sessions.js';
@@ -723,6 +725,14 @@ export async function attachRedisRooms(
       io.to(room.code).emit('reaction', roomReaction(data, personId, person.name));
     });
 
+    const browseProvider = providerDiscovery();
+    event('provider:browse', async data => {
+      await current();
+      return browseProvider(data);
+    });
+    event('provider:play', async data => {
+      await change(room => playProvider(room, socket.data.personId, data), { need: 'control' });
+    });
     const discover = discovery();
     event('youtube:browse', async data => {
       await current();

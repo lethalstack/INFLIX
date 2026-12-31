@@ -60,7 +60,7 @@ async function readSection({ section, offset = 0, query = '', range = '7d' }) {
       };
     case 'Users':
       return page(
-        `SELECT u.id,lower(u.email)=? AS isOwner,u.display_name AS Name,u.email AS Email,u.created_at AS Joined,
+        `SELECT * FROM (SELECT u.id,lower(u.email)=? AS isOwner,u.display_name AS Name,u.email AS Email,u.created_at AS Joined,
  EXISTS(SELECT 1 FROM admin_activity WHERE account=u.id AND seen>unixepoch()-180) AS Online,
  max(coalesce((SELECT max(seen) FROM admin_activity WHERE account=u.id),0),coalesce((SELECT max(last_seen_at) FROM auth_sessions WHERE user_id=u.id),0)) AS "Last seen",
  (SELECT count(distinct room) FROM admin_visits JOIN admin_rooms ON room=admin_rooms.id WHERE account=u.id AND host=1 AND started>unixepoch()-2678400) AS Created,
@@ -69,7 +69,8 @@ async function readSection({ section, offset = 0, query = '', range = '7d' }) {
  (SELECT group_concat(category,', ') FROM email_preferences WHERE user=u.id) AS "Email topics",
  CASE WHEN w.account IS NOT NULL THEN 'Suspended' WHEN email_verified_at IS NULL THEN 'Unverified' ELSE 'Active' END AS "World access"
  FROM auth_users u LEFT JOIN world_suspensions w ON u.id=w.account WHERE u.deleted_at IS NULL AND
- (instr(lower(u.email),lower(?)) OR instr(lower(u.display_name),lower(?))) ORDER BY u.created_at DESC,u.id`,
+ (instr(lower(u.email),lower(?)) OR instr(lower(u.display_name),lower(?))))
+ ORDER BY Online DESC,max("Last seen",Joined) DESC,Joined DESC,id`,
         owner,
         term,
         term,

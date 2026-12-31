@@ -31,7 +31,7 @@ test('YouTube links play in sync for everyone', async ({ page, browser }) => {
   await enter(guest, url, 'Rahul');
   await expect(guest.getByText('2 online')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Dive IN' }).click();
+  await page.getByRole('button', { name: 'Upload file' }).click();
   await page.getByLabel('Media link').fill(VIDEO);
   await expect(page.getByText('Plays in YouTube’s player for everyone.')).toBeVisible();
   await expect(page.getByLabel('Type')).toHaveCount(0);
@@ -77,11 +77,12 @@ test('YouTube links play in sync for everyone', async ({ page, browser }) => {
   await expect(guest.getByRole('combobox', { name: 'Video quality on this device' })).toHaveValue(
     'auto',
   );
-  // The host pauses by clicking the picture, as a person would; it reaches everyone.
+  // A tap on the picture reveals the pause control. Only the button pauses the room.
   const box = (await page.locator('.youtube-host iframe').boundingBox())!;
   // YouTube can ignore a click in the moment it's starting up, so give it a beat, like a person.
   await page.waitForTimeout(2000);
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await page.getByRole('button', { name: 'Pause video', exact: true }).click();
   await expect
     .poll(() => youtubeVideo(page).evaluate((el: HTMLVideoElement) => el.paused))
     .toBe(true);

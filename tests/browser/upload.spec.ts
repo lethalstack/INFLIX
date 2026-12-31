@@ -6,7 +6,7 @@ import { closeSync, ftruncateSync, openSync } from 'node:fs';
 const fixture = path.resolve('tests/fixtures/flower.mp4');
 
 async function openUpload(page: Page) {
-  await page.getByRole('button', { name: 'Dive IN' }).click();
+  await page.getByRole('button', { name: 'Upload file' }).click();
   await page.getByRole('button', { name: 'From your device' }).click();
 }
 
@@ -68,7 +68,7 @@ test('a video from your device is shared with the room and deleted when removed'
   await page.getByRole('button', { name: 'Play for everyone', exact: true }).last().click();
   await expect.poll(() => guestVideo.evaluate((el: HTMLVideoElement) => el.paused)).toBe(false);
 
-  await page.getByRole('tab', { name: /Queue/ }).click();
+  await page.locator('.room-dock').getByRole('button', { name: 'Watch' }).click();
   await page.getByRole('button', { name: 'Remove Garden from my phone' }).click();
   await expect(page.locator('.queue-item')).toHaveCount(0);
   // Deleted from storage (bypass the CDN cache with a unique query).

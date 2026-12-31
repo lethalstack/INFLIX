@@ -57,6 +57,7 @@ export type Engine = {
   ready(): boolean;
   // A remote seek or startup is still settling; don't interrupt it with drift corrections.
   syncing?(): boolean;
+  isShort?(): boolean;
   duration(): number;
   seekable(): [number, number] | null;
   time(): number;

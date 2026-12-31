@@ -1,4 +1,4 @@
-import { YouTubePanel, YouTubeTabs } from './YouTubePanel';
+import { YouTubePanel, YouTubeTabs, type DiscoveryTab, type VimeoSession } from './YouTubePanel';
 import MessageReactions from './MessageReactions';
 import SwitchRoom from './SwitchRoom';
 import { QueueThumbnail, useQueueThumbnails } from './QueueThumbnail';
@@ -20,6 +20,7 @@ import {
   Crown,
   Film,
   Link2,
+  Webhook,
   ListMusic,
   ListPlus,
   LogIn,
@@ -65,18 +66,16 @@ import { beginLocalAddition, chooseLocal, localUrl } from './localFiles';
 import { quickReactions, extraReactions } from './ReactionBurst';
 import InstallPill from './InstallPill';
 
-// The four companion panels. Chat is open on arrival, beside the movie; the dock or the
-// panel's own tabs switch between them, and the dock's selected item closes the panel again.
 const panels = [
   { id: 'chat', icon: MessagesSquare, label: 'Chat' },
   { id: 'video', icon: Video, label: 'Video' },
-  { id: 'queue', icon: ListMusic, label: 'Queue' },
   { id: 'people', icon: Users, label: 'People' },
 ] as const;
 
-type PanelId = (typeof panels)[number]['id'];
-// The order a swipe moves through: left goes to the next panel, right to the one before.
-const PANEL_ORDER: PanelId[] = panels.map((p) => p.id);
+const dockPanels = [{ id: 'queue', icon: Webhook, label: 'Watch' }, ...panels] as const;
+type PanelId = (typeof dockPanels)[number]['id'];
+const PANEL_ORDER = panels.map(p => p.id);
+const EXPLORE_ORDER: DiscoveryTab[] = [false, 'YouTube', 'Vimeo', 'Twitch'];
 
 // Longer than the panel's slide (see --rm-dur in styles.css), so its content stays put until
 // the panel has finished leaving.
@@ -295,7 +294,8 @@ export default function WatchRoom({
   useQueueThumbnails(room.playlist, identity.id);
   const [bufferLabel, setBufferLabel] = useState('');
 
-  const [discover, setDiscover] = useState(false);
+  const vimeoSession = useMemo<VimeoSession>(() => ({ term: '', query: '', top: 0 }), [room.code, identity.id]);
+  const [discover, setDiscover] = useState<DiscoveryTab>(false);
   const [autoplay, setAutoplay] = useState(false);
   useEffect(() => { setAutoplay(false); }, [room.code, isHost]);
   const queueList = useRef<HTMLDivElement>(null);
@@ -780,7 +780,37 @@ useEffect(() => {
       card.style.opacity = '';
     }
   };
-  // Touch: swipe left or right on the open panel to move between Chat, Video, Queue and People.
+  const previousPanel = useRef(panel);
+  useLayoutEffect(() => {
+    const before = previousPanel.current;
+    previousPanel.current = panel;
+    if (!before || !panel || (before === 'queue') === (panel === 'queue') ||
+        matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const content = drawerCard.current?.querySelectorAll(':scope > .drawer-head, :scope > [role="tabpanel"]');
+    content?.forEach(el => el.animate([
+      { opacity: 0, transform: 'translateY(7px)' },
+      { opacity: 1, transform: 'translateY(0)' },
+    ], { duration: 280, easing: 'cubic-bezier(.22,1,.36,1)' }));
+  }, [panel]);
+
+  // Provider views remount on selection. Start the new highlight at the previous button.
+  const previousTab = useRef(discover);
+  useLayoutEffect(() => {
+    const before = previousTab.current;
+    previousTab.current = discover;
+    if (before === discover || view !== 'queue' || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const tabs = drawerCard.current?.querySelector<HTMLElement>('.yt-tabs');
+    const from = tabs?.querySelectorAll('button')[EXPLORE_ORDER.indexOf(before)];
+    if (tabs && from) {
+      tabs.animate([{ left: from.offsetLeft + 'px', width: from.offsetWidth + 'px' }, {}], {
+        pseudoElement: '::before', duration: 320, easing: 'cubic-bezier(.22,1,.36,1)',
+      });
+    }
+  }, [discover, view]);
+
+  // Touch gestures stay inside the open panel.
+  const swipeIndex = panel === 'queue' ? EXPLORE_ORDER.indexOf(discover) : panel ? PANEL_ORDER.indexOf(panel) : -1;
+  const swipeCount = panel === 'queue' ? EXPLORE_ORDER.length : PANEL_ORDER.length;
   // The panel follows the finger (resisting at either end) and switches on a pull of about 56px
   // or a quick flick; otherwise it springs back. Vertical swipes still scroll as normal.
   const swipe = useRef<{ x: number; y: number; at: number; dx: number; mode: 'pending' | 'h' | 'v' } | null>(
@@ -789,13 +819,13 @@ useEffect(() => {
   const swiped = useRef(false);
   const [slide, setSlide] = useState<'next' | 'prev' | ''>('');
   const slideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const panelBody = () =>
+  const panelBody = () => panel === 'queue' ? null :
     Array.from(drawerCard.current?.children ?? []).find(
       (el): el is HTMLElement => el.getAttribute('role') === 'tabpanel',
     );
   const swipeDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.pointerType !== 'touch' || !panel) return;
-    if ((event.target as HTMLElement).closest('.drawer-handle')) return;
+    if ((event.target as HTMLElement).closest('.drawer-handle, input, textarea, select')) return;
     swipe.current = { x: event.clientX, y: event.clientY, at: Date.now(), dx: 0, mode: 'pending' };
   };
   const swipeMove = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -816,8 +846,8 @@ useEffect(() => {
     }
     if (s.mode !== 'h') return;
     s.dx = dx;
-    const i = PANEL_ORDER.indexOf(panel);
-    const atEnd = (dx > 0 && i === 0) || (dx < 0 && i === PANEL_ORDER.length - 1);
+    const i = swipeIndex;
+    const atEnd = (dx > 0 && i === 0) || (dx < 0 && i === swipeCount - 1);
     const shown = dx * (atEnd ? 0.22 : 0.6);
     const body = panelBody();
     if (body) {
@@ -832,11 +862,15 @@ useEffect(() => {
     // The tap that can follow a swipe must not press whatever was under the finger.
     swiped.current = true;
     setTimeout(() => (swiped.current = false), 150);
-    const i = PANEL_ORDER.indexOf(panel);
+    const i = swipeIndex;
     const target = s.dx < 0 ? i + 1 : i - 1;
     const flick = Math.abs(s.dx) / Math.max(1, Date.now() - s.at) > 0.45;
     const go = Math.abs(s.dx) > 56 || (Math.abs(s.dx) > 24 && flick);
-    if (event.type === 'pointerup' && go && target >= 0 && target < PANEL_ORDER.length) {
+    if (event.type === 'pointerup' && go && target >= 0 && target < swipeCount) {
+      if (panel === 'queue') {
+        setDiscover(EXPLORE_ORDER[target]);
+        return;
+      }
       setSlide(s.dx < 0 ? 'next' : 'prev');
       clearTimeout(slideTimer.current);
       slideTimer.current = setTimeout(() => setSlide(''), 400);
@@ -1360,6 +1394,9 @@ useEffect(() => {
           canControl={canControl}
           canAdd={canAdd}
           onAdd={add}
+          watchTab={panel === 'queue' && discover}
+          onWorld={toggleWorld}
+          onExplore={() => setPanel('queue')}
           notify={notify}
           onFullscreen={setFullscreen}
           roomPanel={panel}
@@ -1440,8 +1477,8 @@ useEffect(() => {
             }}
             aria-label="Close panel"
           />
-          <div className="drawer-head">
-            <div className="drawer-tabs" role="tablist" aria-label="Room panels">
+          {view !== 'queue' && <div className="drawer-head">
+            <div className="drawer-tabs" data-view={view} role="tablist" aria-label="Room panels">
               {panels.map((tab) => (
                 <button
                   key={tab.id}
@@ -1467,7 +1504,7 @@ useEffect(() => {
             >
               <X size={18} />
             </button>
-          </div>
+          </div>}
           {view === 'chat' && (
             <div className="chat-panel" role="tabpanel">
               <div ref={chatList} className="chat-messages" aria-live="polite" aria-relevant="additions">
@@ -1603,7 +1640,7 @@ useEffect(() => {
                 )}
               </div>}
               {discover ? (
-                <YouTubePanel toggle={setDiscover} room={room} host={isHost} auto={autoplay} setAuto={setAutoplay}
+                <YouTubePanel key={discover} vimeo={discover === 'Vimeo' ? vimeoSession : undefined} provider={discover} toggle={setDiscover} room={room} host={isHost} auto={autoplay} setAuto={setAutoplay}
                   canControl={canControl} canAdd={canAdd} notify={notify} />
               ) : room.playlist.length ? (
                 <div className="queue-list" ref={queueList}>
@@ -1812,23 +1849,24 @@ useEffect(() => {
       <nav className="room-dock room-controls" aria-label="Room controls">
         <WorldButton unread={worldUnread} ref={worldButton} open={worldOpen} onClick={toggleWorld} />
         <div className="dock-group">
-          {panels.map((p) => (
+          {dockPanels.map((p) => (
             <button
               key={p.id}
-              className={`dock-button ${panel === p.id ? 'active' : ''}`}
+              className={`dock-button ${p.id === 'queue' ? 'dock-primary' : ''} ${panel === p.id ? 'active' : ''}`}
               onClick={() => setPanel(panel === p.id ? null : p.id)}
               aria-pressed={panel === p.id}
               title={p.label}
+              aria-label={p.id === 'queue' ? p.label : undefined}
             >
               <i className="room-tab-symbol">
-                <p.icon size={19} strokeWidth={1.75} />
+                <p.icon className={p.id === 'queue' ? 'dock-explore' : undefined} size={19} strokeWidth={1.75} />
                 {p.id === 'chat' && unread > 0 && (
                   <small className="dock-badge" aria-label={`${unread} unread`}>
                     {unread > 99 ? '99+' : unread}
                   </small>
                 )}
               </i>
-              <span>{p.label}</span>
+              {p.id !== 'queue' && <span>{p.label}</span>}
             </button>
           ))}
         </div>

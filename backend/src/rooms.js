@@ -1,3 +1,4 @@
+import { providerDiscovery, providerMedia } from './providers.js';
 import { discovery } from './youtube.js';
 import {enabled,visit,trackState} from './admin/metrics.js';
 import { memberMessage } from './roomMessages.js';
@@ -66,6 +67,16 @@ export function playDiscovery(room, by, data) {
       room.playlist.at(-1)?.id !== after.id || room.playback.playing ||
       room.playback.updatedAt !== after.revision)) throw new Error('Autoplay cancelled. The room changed.');
   const url = 'https://www.youtube.com/watch?v=' + video;
+  playUrl(room, by, url, title);
+}
+
+export function playProvider(room, by, data) {
+  if (screenOwner(room)) throw new Error('Stop sharing before changing the video.');
+  const { url, title } = providerMedia.parse(data);
+  playUrl(room, by, url, title);
+}
+
+function playUrl(room, by, url, title) {
   let item = room.playlist.find(m => m.url === url);
   if (!item) {
     if (room.playlist.length >= 40) throw new Error('Your queue is full. Remove an item first.');
@@ -570,6 +581,16 @@ export function attachRooms(
       io.to(room.code).emit('reaction', roomReaction(data, personId, person.name));
     });
 
+    const browseProvider = providerDiscovery();
+    event('provider:browse', async data => {
+      await current();
+      return browseProvider(data);
+    });
+    event('provider:play', data => {
+      const room = current('control');
+      playProvider(room, socket.data.personId, data);
+      broadcast(room);
+    });
     const discover = discovery();
     event('youtube:browse', async data => {
       await current();

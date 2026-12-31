@@ -1,5 +1,5 @@
 import UnreadBadge from './UnreadBadge';
-import { UserRoundSearch } from 'lucide-react';
+import { Radar } from 'lucide-react';
 import type { Ref } from 'react';
 import './WorldButton.css';
 
@@ -25,7 +25,7 @@ export default function WorldButton({
       aria-pressed={open}
       onClick={onClick}
     >
-      <UserRoundSearch aria-hidden="true" strokeWidth={1.9} />
+      <Radar aria-hidden="true" strokeWidth={1.9} />
       <UnreadBadge count={unread.count + unread.incoming} />
     </button>
   );

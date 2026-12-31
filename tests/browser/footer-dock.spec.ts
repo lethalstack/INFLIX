@@ -47,7 +47,7 @@ for (const width of [390, 1440])
       }
       await chat.tap();
       const session = await page.context().newCDPSession(page);
-      for (const title of ['Video', 'Queue']) {
+      const swipeLeft = async () => {
         await page.locator('.drawer-card').click({ trial: true, position: { x: 280, y: 130 } });
         for (const x of [300, 270, 220, 140, 70]) {
           await session.send('Input.dispatchTouchEvent', {
@@ -56,13 +56,22 @@ for (const width of [390, 1440])
           });
         }
         await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      };
+      for (const title of ['Video', 'People']) {
+        await swipeLeft();
         await expect(page.locator('.dock-button[aria-pressed="true"]')).toHaveAttribute(
           'title',
           title,
         );
         await expect(chat).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
       }
+      await page.locator('.dock-primary').tap();
+      await expect(page.locator('.drawer-head')).toHaveCount(0);
       await expect(page.locator('.drawer-card .lucide-upload')).toHaveCount(2);
+      for (const name of ['YouTube', 'Vimeo', 'Twitch']) {
+        await swipeLeft();
+        await expect(page.locator('.yt-tabs')).toHaveAttribute('data-open', name);
+      }
     });
   });
 

@@ -97,6 +97,10 @@ const pages = {
         'Files uploaded for playback use public storage links. Anyone with the link may access them. Removal from the queue or closing the room triggers cleanup, with a daily sweep for uploads over 24 hours old. Participants can see your room name, profile image, presence, shared messages, reactions, queue items and playback changes. When you enable your microphone, camera or screen sharing, other participants receive that media. They may save what they see or hear. Stop sharing before opening private content.',
       ],
       [
+        'Vimeo and Twitch discovery',
+        'When you search, we send your query to the selected platform. Browsing a channel sends its identifier. We do not save a search history. Thumbnails and embedded players connect your browser to the provider, which receives network and device information and may use cookies. Playing or queueing a result shares its title and link with your room and stores them with the room queue.',
+      ],
+      [
         'Direct connections',
         'Calls, screen sharing and media from a device may travel directly between participants or through a relay. Direct connections can expose network addresses to peers. Connection services process network information to establish and maintain the session.',
       ],

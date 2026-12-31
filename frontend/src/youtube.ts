@@ -181,6 +181,7 @@ export async function createYouTubeEngine(
     error: (code: number) => void;
   },
   signal?: AbortSignal,
+  shortHint = false,
 ): Promise<YouTubeEngine> {
   const YT = await loadYouTube();
   if (signal?.aborted) throw new DOMException('Player was removed.', 'AbortError');
@@ -289,6 +290,7 @@ frame.style.transform =
     return seekPending !== null;
   };
   let hasPlayed = false;
+  let triedQuickStart = false;
   const player: YTPlayer = new YT.Player(mount, {
     videoId,
     width: '100%',
@@ -343,6 +345,7 @@ frame.style.transform =
   });
   const engine: YouTubeEngine = {
     nudges: false,
+    isShort: () => shortHint || aspect < 1,
     ready: () => ready,
     syncing: () =>
       !autoplayBlocked && (!!pending || state() === YT_STATE.BUFFERING || (seeking() && !idle())),
@@ -402,7 +405,15 @@ frame.style.transform =
             pending.timer = window.setTimeout(check, 8000);
           else pending.done(state() === YT_STATE.PLAYING);
         };
-        const timer = window.setTimeout(check, 8000);
+        // Some Shorts stay cued without firing onAutoplayBlocked. Give the room's
+        // muted fallback a chance before the clip ends, once per player.
+        const timer = window.setTimeout(() => {
+          if (!hasPlayed && !triedQuickStart && (shortHint || aspect < 1) &&
+              (idle() || state() === YT_STATE.PAUSED) && document.visibilityState === 'visible') {
+            triedQuickStart = true;
+            pending?.done(false);
+          } else if (pending) pending.timer = window.setTimeout(check, 6800);
+        }, 1200);
         pending = {
           promise,
           timer,

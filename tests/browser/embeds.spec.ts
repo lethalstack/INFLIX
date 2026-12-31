@@ -26,7 +26,7 @@ test('a Vimeo link plays in its embedded player, in sync for everyone', async ({
   await guest.getByLabel('Your name').fill('Bina');
   await guest.getByRole('button', { name: 'Let me in' }).click();
 
-  await page.getByRole('button', { name: 'Dive IN' }).click();
+  await page.getByRole('button', { name: 'Upload file' }).click();
   await page.getByLabel('Media link').fill('https://vimeo.com/1084537');
   // A site with its own player is always a video.
   await expect(page.getByLabel('Type')).toHaveCount(0);
@@ -71,7 +71,7 @@ test.describe('touch playback', () => {
       await page.getByRole('main').getByRole('button', { name: 'Let’s hang out', exact: true }).click();
       await page.getByLabel('Your name').fill('Asha');
       await page.getByRole('button', { name: 'Create my room' }).click();
-      await page.getByRole('button', { name: 'Dive IN' }).click();
+      await page.getByRole('button', { name: 'Upload file' }).click();
       const input = page.getByLabel('Media link');
       const add = page.getByRole('button', { name: 'Add to our queue' });
       await input.fill(link);
