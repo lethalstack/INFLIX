@@ -78,3 +78,65 @@ test('play now reuses queued items and rejects unrelated URLs', () => {
   assert.equal(room.playlist.length, 3);
   assert.throws(() => playProvider(room, 'host', { title: 'Demo', url: 'https://other.test/' }));
 });
+
+test('Dailymotion filters restricted clips, Kick lists live channels first, and Rumble resolves links', async t => {
+  t.mock.method(globalThis, 'fetch', async input => {
+    const url = new URL(input);
+    if (url.hostname === 'api.dailymotion.com') return Response.json({
+      list: [{ id: 'x123', title: 'Clip', allow_embed: true, duration: 61 },
+        { id: 'x456', allow_embed: false }], has_more: true,
+    });
+    if (url.hostname === 'kick.com') return Response.json({ channels: [
+      { slug: 'offline' }, { slug: 'on-air', isLive: true }, { slug: '../bad' },
+    ] });
+    assert.equal(url.hostname, 'rumble.com');
+    return Response.json({ type: 'video', html: '<iframe src="https://rumble.com/embed/v123/"></iframe>' });
+  });
+  const browse = providerDiscovery();
+  const dm = await browse({mode:'dailymotion', q:'nature'});
+  assert.equal(dm.items.length, 1);
+  assert.equal(dm.next, 2);
+  const kick = await browse({mode:'kick', q:'live'});
+  assert.deepEqual(kick.items.map(item => item.id), ['on-air', 'offline']);
+  const rumble = await browse({mode:'rumble', q:'https://rumble.com/v123-clip.html'});
+  assert.equal(rumble.items[0].url, 'https://rumble.com/embed/v123/');
+  const room = {people: new Map(), playlist: []};
+  for (const result of [dm, kick, rumble]) playProvider(room, 'host', result.items[0]);
+  assert.equal(room.playlist.length, 3);
+  for (const url of ['https://kick.com/../bad', 'https://rumble.com/embed/v1/?x=1', 'https://www.dailymotion.com.evil.test/video/x1'])
+    assert.throws(() => playProvider(room, 'host', {title:'Invalid',url}));
+});
+
+test('Kick retries spaced names as handles only after an empty result', async t => {
+  const queries = [];
+  t.mock.method(globalThis, 'fetch', async input => {
+    const term = new URL(input).searchParams.get('searched_word');
+    queries.push(term);
+    return Response.json({ channels: term === 'i showspeed' ? [] : [{ slug: 'ishowspeed' }] });
+  });
+  const browse = providerDiscovery();
+  const result = await browse({ mode: 'kick', q: 'i showspeed' });
+  assert.equal(result.items[0].url, 'https://kick.com/ishowspeed');
+  await browse({ mode: 'kick', q: 'valid name' });
+  assert.deepEqual(queries, ['i showspeed', 'ishowspeed', 'valid name']);
+});
+
+test('Kick opens with live streams ordered by viewers and supports pagination', async t => {
+  t.mock.method(globalThis, 'fetch', async input => {
+    const url = new URL(input);
+    assert.equal(url.pathname, '/stream/livestreams/en');
+    assert.equal(url.searchParams.get('sort'), 'desc');
+    return Response.json({ next_page_url: 'next', data: [
+      { channel: { slug: 'studio' }, is_live: true, session_title: 'Concert', viewer_count: 123,
+        thumbnail: { src: 'https://web.kick.com/preview.jpg' } },
+      { channel: { slug: 'ended' }, is_live: false },
+      { channel: { slug: 'blocked', is_banned: true }, is_live: true },
+      { channel: { slug: '../bad' }, is_live: true },
+    ] });
+  });
+  const result = await providerDiscovery()({ mode: 'kick' });
+  assert.equal(result.next, 2);
+  assert.deepEqual(result.items.map(item => item.url), ['https://kick.com/studio']);
+  assert.equal(result.items[0].views, 123);
+  assert.equal(result.items[0].thumbnail, 'https://web.kick.com/preview.jpg');
+});

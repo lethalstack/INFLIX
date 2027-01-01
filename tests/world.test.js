@@ -26,6 +26,16 @@ test('World: ownership, isolated pairs, hide, expiry and reconnection', async (t
     await assert.rejects(act('a', 'profile', '', { name: 'Alex', social }));
   await act('a', 'profile', '', { name: 'Alex', country: 'IN', visible: false,
     social: 'https://instagram.com/alex', social2: 'https://discord.gg/example' });
+  const video = { ...post, video: '1', title: 'Space facts', genre: 'YouTube',
+    poster: 'https://i.ytimg.com/vi/abcdefghijk/mqdefault.jpg' };
+  await assert.rejects(act('a', 'save', '', { ...video, poster: 'https://bad.example/image.jpg' }));
+  await act('a', 'save', '', video);
+  const shared = (await view('b', 'Discovery')).posts[0];
+  assert.equal(shared.video, 1);
+  assert.equal(shared.poster, video.poster);
+  await act('a', 'save', shared.id, { ...video, poster: '' });
+  assert.equal((await view('b', 'Discovery')).posts[0].poster, null);
+  await act('a', 'close', shared.id);
   await act('a', 'save', '', post);
   await assert.rejects(act('a', 'save', '', post));
   const id = (await view('b', 'Discovery')).posts[0].id;

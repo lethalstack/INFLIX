@@ -1,0 +1,17 @@
+/* A layered important rule wins over component overrides, including lazy-loaded
+   panels. Keep Safari from magnifying focused fields without blocking pinch zoom. */
+@layer touchFields {
+  @media (any-pointer: coarse) {
+    :where(input:not([type=range], [type=checkbox], [type=radio], [type=file], [type=button], [type=submit], [type=reset]),
+           textarea, select, [contenteditable]:not([contenteditable=false])) {
+      font-size: max(16px, 1rem) !important;
+    }
+  }
+  @supports (-webkit-touch-callout: none) {
+    html { -webkit-text-size-adjust: 100%; }
+    :where(input:not([type=range], [type=checkbox], [type=radio], [type=file], [type=button], [type=submit], [type=reset]),
+           textarea, select, [contenteditable]:not([contenteditable=false])) {
+      font-size: max(16px, 1rem) !important;
+    }
+  }
+}

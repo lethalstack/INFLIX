@@ -35,6 +35,7 @@ export function Modal({
   onClose,
   className = '',
   showSymbol = true,
+  focusInput = true,
 }: {
   title: string;
   subtitle?: string;
@@ -42,6 +43,7 @@ export function Modal({
   onClose: () => void;
   className?: string;
   showSymbol?: boolean;
+  focusInput?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
@@ -55,7 +57,7 @@ export function Modal({
           'button:not(:disabled), input, select, textarea, a[href], [tabindex="0"]',
         ) || [],
       );
-    (el?.querySelector<HTMLElement>('input') || focusable()[0])?.focus();
+    ((focusInput && el?.querySelector<HTMLElement>('input')) || focusable()[0])?.focus();
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') closeRef.current();
       if (event.key === 'Tab') {

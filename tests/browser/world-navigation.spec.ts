@@ -275,18 +275,28 @@ test('World layouts and mobile swipe keep all five destinations usable', async (
           path: test.info().outputPath(width + '-Create.png'),
           animations: 'disabled',
         });
+        await panel.getByRole('button', { name: 'Video or live stream' }).click();
+        const platform = panel.getByLabel('Platform');
+        await expect(platform).toHaveValue('');
+        await expect(platform).toHaveAttribute('placeholder', 'YouTube');
+        await panel.getByLabel('Choose a service').selectOption('Twitch');
+        await expect(platform).toHaveValue('Twitch');
+        await platform.fill('Local file');
+        await expect(panel.getByLabel('Choose cover')).toBeAttached();
+        await panel.getByRole('button', { name: 'Movie or series' }).click();
+        await expect(panel.getByLabel('Genre')).toHaveValue('');
         await panel.getByLabel('Movie or series').fill('RRR');
         await panel.locator('.ws-matches button').first().click();
         await expect(panel.locator('.ws-matches')).toHaveCount(0);
         await expect(panel.locator('img.ws-blank')).toHaveAttribute('src', '/test-RRR.jpg');
-        await panel.getByRole('button',{name:'Remove',exact:true}).click();
+        await panel.getByRole('button',{name:'Remove cover',exact:true}).click();
         await expect(panel.locator('.ws-matches button')).toHaveCount(2);
         await expect(panel.locator('input[name=poster]')).toHaveValue('');
         await panel.getByLabel('Movie or series').fill('RRR 2');
         await expect(panel.locator('.ws-matches button')).toHaveCount(2);
         await expect(panel.locator('textarea[name=invitation]')).toHaveAttribute('maxlength','200');
         await panel.locator('textarea[name=invitation]').fill('a'.repeat(200));
-        await expect(panel.getByText(/reached the 200-character limit/)).toBeVisible();
+        await expect(panel.locator('.ws-invitation small')).toHaveText('0 left');
         await panel.getByText('Cancel', { exact: true }).click();
       }
       if (width !== 320)
@@ -334,7 +344,7 @@ test('phone Back dismisses the active surface before asking to leave', async ({ 
     [page.locator('.room-dock [title="Chat"]'), page.getByLabel('Message your room')],
     [page.locator('.world-button'), page.locator('.world-panel')],
     [page.getByLabel('Open IZO'), page.locator('.inflix-ai.is-open')],
-    [page.getByRole('button', { name: 'Upload file' }), page.getByLabel('Media link')],
+    [page.getByRole('button', { name: 'Upload file' }), page.getByRole('tab', { name: 'Local file', selected: true })],
   ] as const) {
     await button.click();
     await expect(surface).toBeVisible();
@@ -575,4 +585,126 @@ test('Connections keeps the composer above a panned mobile keyboard', async ({pa
     visualViewport!.dispatchEvent(new Event('resize'));
   });
   await expect(page.locator('.room-dock')).toBeVisible();
+});
+
+for (const width of [375, 1440]) {
+  test('Discovery search collapses and reopens at ' + width, async ({page}) => {
+    await page.setViewportSize({ width, height: 812 });
+    await page.route('**/api/auth/me', route => route.fulfill({ json: { ok: true, user } }));
+    await page.route('**/api/world', route => route.fulfill({ json: {
+      people: { sam: { name: 'Sam' } }, now: Date.now(),
+      posts: Array.from({ length: 15 }, (_, i) => ({
+        id: String(i), owner: 'sam', title: 'Movie ' + i, invitation: 'Watch together?',
+        genre: 'Drama', language: 'English', preferred: 'Tonight', expires_at: Date.now() + 600000,
+      })),
+    }}));
+    await enterRoom(page);
+    const shortcuts = page.getByRole('button', { name: 'Open shortcuts' });
+    await expect(shortcuts).toBeInViewport({ ratio: 0.99 });
+    await shortcuts.click();
+    const drawer = page.getByRole('dialog', { name: 'Room shortcuts' });
+    await drawer.getByRole('button', { name: 'Connect' }).click();
+    await expect(drawer).toBeHidden();
+    const feed = page.getByRole('region', { name: 'Discovery' });
+    await expect(feed.getByText('Movie 0', { exact: true }).first()).toBeVisible();
+    await feed.evaluate(el => { el.scrollTop = 180; });
+    await expect(page.locator('.ws-search')).toBeHidden();
+    await expect(feed).toHaveClass(/ws-scrolled/);
+    const nav = page.locator('.world-inner .world-nav');
+    expect((await feed.boundingBox())!.y).toBeLessThan((await nav.boundingBox())!.y + 5);
+    expect(await feed.evaluate(el => getComputedStyle(el).maskImage)).toContain('linear-gradient');
+    await feed.evaluate(el => { el.scrollTop = 0; });
+    await expect(page.locator('.ws-search')).toBeHidden();
+    const toggle = page.getByRole('button', { name: 'Open search', exact: true });
+    await expect(toggle).toBeInViewport({ratio: 0.95});
+    await toggle.click();
+    await expect(page.getByLabel('Search movies and series')).toBeFocused();
+    await expect(page.locator('.ws-search')).toBeVisible();
+    await shortcuts.click();
+    await drawer.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)).then(() => {}));
+    if (width === 375) await page.setViewportSize({ width: 320, height: 720 });
+    expect(await drawer.locator('[data-brand]').evaluateAll(items =>
+      items.every(item => item.scrollWidth <= item.clientWidth))).toBe(true);
+    if (width === 375) await page.setViewportSize({ width, height: 812 });
+    await expect(drawer.getByRole('button', {name:'Close shortcuts'})).toHaveCount(0);
+    if (width < 640) await page.mouse.click(width - 8, 320);
+    else await page.keyboard.press('Escape');
+    await expect(drawer).toBeHidden();
+    await expect(feed).toBeVisible();
+    await shortcuts.click();
+    await drawer.getByRole('button', { name: 'YouTube' }).click();
+    await expect(page.locator('.world-panel')).toBeHidden();
+    await expect(page.getByRole('button', {name:'Search YouTube'})).toBeVisible();
+    expect(await page.locator('.yt-tabs:visible [data-brand]').evaluateAll(items => items.map(item => item.getAttribute('data-brand'))))
+      .toEqual(['YouTube', 'Dailymotion', 'Twitch']);
+    await page.getByRole('button', {name:'More services'}).click();
+    await expect(drawer).toBeVisible();
+    await page.keyboard.press('Escape');
+  });
+}
+
+test.describe('Phone input sizing', () => {
+  test.use({ hasTouch: true, isMobile: true });
+  test('phone room and World post fields fit without focus zoom', async ({ page }) => {
+    await page.route('**/api/auth/me', route => route.fulfill({ json: { ok: true, user } }));
+    await page.route('**/api/world', route => route.fulfill({ json: { people: {}, now: Date.now(), posts: [] } }));
+    await page.setViewportSize({ width: 390, height: 844 });
+    await enterRoom(page);
+    const checkField = async (field: ReturnType<Page['locator']>) => {
+      await field.focus();
+      expect(await field.evaluate(el => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16);
+      expect(await page.evaluate(() => visualViewport?.scale)).toBeCloseTo(1);
+    };
+    await page.locator('.add-source').click();
+    await page.getByRole('tab', { name: 'Paste a link' }).click();
+    await checkField(page.getByLabel('Media link'));
+    await page.getByRole('button', { name: 'Close dialog' }).click();
+    await page.locator('.room-dock [title="Chat"]').click();
+    await checkField(page.getByLabel('Message your room'));
+    await page.locator('.world-button').click();
+    await checkField(page.getByLabel('Search movies and series'));
+    await page.locator('.world-nav').getByRole('button', {name: 'My Posts'}).click();
+    await page.locator('.ws-create').click();
+    const fields = page.locator('.ws-form :is(input:not([type=file],[type=checkbox]),select,textarea):visible');
+    await expect(fields.first()).toBeVisible();
+    for (const width of [375, 390, 430]) {
+      await page.setViewportSize({ width, height: 844 });
+      await fields.first().focus();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      expect(await fields.evaluateAll(nodes => nodes.map(el => parseFloat(getComputedStyle(el).fontSize)).filter(n => n < 16))).toEqual([]);
+    }
+  });
+});
+
+test('Phone swipes switch media sources and post types', async ({page, browserName}) => {
+  test.skip(browserName !== 'chromium');
+  await page.setViewportSize({width:390,height:844});
+  await page.route('**/api/auth/me', route => route.fulfill({ json: { ok: true, user } }));
+  await page.route('**/api/world', route => route.fulfill({ json: { people: {}, now: Date.now(), posts: [] } }));
+  await enterRoom(page);
+  const touch = await page.context().newCDPSession(page);
+  async function swipe(selector: string, left: boolean) {
+    const el = page.locator(selector);
+    await expect(el).toBeVisible();
+    await el.evaluate(node => Promise.all(node.getAnimations({subtree:true}).map(a => a.finished)));
+    const box = (await el.boundingBox())!;
+    const y = box.y + box.height/2;
+    const dx = box.width * (left ? .3 : -.3);
+    for (const [type, x] of [['touchStart', box.x + box.width/2 + dx], ['touchMove', box.x + box.width/2 - dx]] as const)
+      await touch.send('Input.dispatchTouchEvent', {type,touchPoints:[{x,y}]});
+    await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  }
+  await page.locator('.add-source').click();
+  await swipe('.media-sources .entry-tabs', true);
+  await expect(page.getByLabel('Media link')).toBeVisible();
+  await swipe('.media-sources .entry-tabs', false);
+  await expect(page.getByRole('tab',{name:'Local file'})).toHaveAttribute('aria-selected','true');
+  await page.keyboard.press('Escape');
+  await page.locator('.world-button').click();
+  await page.locator('.world-nav').getByRole('button',{name:'My Posts'}).click();
+  await page.locator('.ws-create').click();
+  await swipe('.ws-kinds',true);
+  await expect(page.getByLabel('Video, creator or topic')).toBeVisible();
+  await swipe('.ws-kinds',false);
+  await expect(page.getByLabel('Movie or series')).toBeVisible();
 });

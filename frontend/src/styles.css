@@ -1154,7 +1154,7 @@ input[type='file']::file-selector-button {
   background: linear-gradient(180deg, #3a3c43, #303239);
   transition: transform 420ms var(--ease-soft);
 }
-.entry-tabs.is-local::before {
+.entry-tabs.is-link::before {
   transform: translateX(100%);
 }
 .entry-tabs > button {
@@ -2222,15 +2222,14 @@ input[type='file']::file-selector-button {
   padding: 0;
   border: 0;
   border-radius: 8px;
-  background: #f0142f;
+  background: transparent;
   cursor: pointer;
 }
 
 .inflix-install-icon-button img {
   display: block;
-  width: 18px;
-  height: 18px;
-  object-fit: contain;
+  width: 100%;
+  height: 100%;
 }
 
 /* Install label */
@@ -2318,14 +2317,13 @@ input[type='file']::file-selector-button {
   display: grid;
   place-items: center;
   border-radius: 13px;
-  background: linear-gradient(145deg, #ff263e, #d90020);
+  background: transparent;
 }
 
 .inflix-install-banner-logo img {
   display: block;
-  width: 30px;
-  height: 30px;
-  object-fit: contain;
+  width: 100%;
+  height: 100%;
 }
 
 /* Message */
@@ -2480,10 +2478,6 @@ input[type='file']::file-selector-button {
     border-radius: 11px;
   }
 
-  .inflix-install-banner-logo img {
-    width: 24px;
-    height: 24px;
-  }
 
   .inflix-install-banner-copy h3 {
     font-size: 13px;
@@ -2677,13 +2671,6 @@ html body .entry .pill:focus-within {
   91%, 92% { opacity: 0; transform: translateY(100%); }
 }
 
-/* Prevent iOS focus zoom without restricting gesture zoom. */
-@media (any-pointer: coarse) {
-  input:not([type="range"], [type="checkbox"], [type="radio"], [type="file"]),
-  textarea, [contenteditable="true"] {
-    font-size: 16px !important;
-  }
-}
 .landing .l-hero .landing-caption {display:block;margin:12px auto 0;text-align:center;color:#b0abb0;font-size:12px;letter-spacing:.015em}
 .landing .l-hero .l-actions .l-btn.primary {background:#ec2344;box-shadow:inset 0 1px #ffffff4a,0 8px 28px #e3214138}
 .landing .l-hero .l-actions .l-btn.secondary {background:#09090c99;border:1px solid #ffffff38}
@@ -2692,7 +2679,6 @@ html body .entry .pill:focus-within {
 .landing.mobile-landing .l-hero .l-hero-in .l-sub {margin-top:12px}
 .landing.mobile-landing .l-hero .l-hero-in .l-h1 {margin-bottom:6px}
 
-.media-short-label { display: none; }
 @media (max-width: 640px), (max-height: 500px) and (pointer: coarse) {
   .inflix-install-floating {
     inset-inline: max(14px, env(safe-area-inset-left)) max(14px, env(safe-area-inset-right));
@@ -2715,8 +2701,6 @@ html body .entry .pill:focus-within {
   .modal.media-modal .entry-tabs { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .media-modal .entry-tabs > button { white-space: normal; line-height: 1.25; padding: 5px; }
   .modal.media-modal input, .modal.media-modal select { min-width: 0; max-width: 100%; }
-  .media-full-label { display: none; }
-  .media-short-label { display: inline; }
 }
 @media (max-width: 370px) {
   .inflix-install-floating .inflix-install-content { grid-template-columns: minmax(0,1fr) auto; }
@@ -2726,13 +2710,6 @@ html body .entry .pill:focus-within {
 
 .install-guide ol { padding-inline-start: 20px; line-height: 1.55; }
 .install-guide li + li { margin-top: 12px; }
-@supports (-webkit-touch-callout: none) {
-  html { -webkit-text-size-adjust: 100%; }
-  body :is(input:not([type=range],[type=checkbox],[type=radio],[type=file]),textarea,select,[contenteditable=true]) {
-    font-size: max(16px, 1rem) !important;
-  }
-}
-
 body .toast.direct-notice {
   height: max-content;
   max-width: calc(100vw - 28px);
@@ -2755,14 +2732,15 @@ body .toast.direct-notice svg { color: #ff4864; }
   }
   .watch-app .notice-created { --fade-at: 2.25s; }
   body .toast.direct-notice { --fade-at: 3.05s; }
+  /* Keep filter types in the same order across both WebKit animations. */
   @keyframes crystal-in {
     from { opacity: 0; translate: 0 -5px; filter: blur(3px) brightness(1.5); }
-    to { opacity: 1; translate: 0 0; filter: none; }
+    to { opacity: 1; translate: 0 0; filter: blur(0) brightness(1); }
   }
   @keyframes crystal-out {
-    from { opacity: 1; }
-    45% { opacity: .76; filter: brightness(1.35) blur(.5px); }
-    to { opacity: 0; filter: brightness(1.6) blur(4px); }
+    from { opacity: 1; filter: blur(0) brightness(1); }
+    45% { opacity: .76; filter: blur(.5px) brightness(1.35); }
+    to { opacity: 0; filter: blur(4px) brightness(1.6); }
   }
 }
 

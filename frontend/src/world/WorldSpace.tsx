@@ -1,10 +1,12 @@
+import { providers, ProviderMark } from '../YouTubePanel';
+import { useTabSwipe } from '../useTabSwipe';
 import MessageReactions from '../MessageReactions';
 import UnreadBadge from './UnreadBadge';
 import type { WorldCache } from './WorldCache';
 import { ButtonLoading } from '../Loading';
 import { Skeleton } from '../Skeleton';
 import { flushSync } from 'react-dom';
-import { generateUUID } from '../lib';
+import { generateUUID, request } from '../lib';
 import { useRoomBack } from '../useRoomBack';
 import { useWorldUpdates } from './useWorldUpdates';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
@@ -12,7 +14,7 @@ import {
   ChevronLeft, Ellipsis,
   Languages,
   CalendarClock,
-  Clapperboard,
+  Clapperboard, Play,
   Pencil,
   UserCheck,
   Heart,
@@ -22,7 +24,7 @@ import {
   Plus,
   ArrowUp,
   Search,
-  ImagePlus,
+  Trash2,
   Smile,
   ChevronDown,
 } from 'lucide-react';
@@ -49,6 +51,7 @@ type Post = {
   owner: string;
   title: string;
   genre: string;
+  video?: number;
   language: string;
   invitation: string;
   preferred: string;
@@ -98,6 +101,9 @@ type Props = {
   counts: import('./UnreadBadge').WorldCounts;
   cache: WorldCache;
   preview?: boolean;
+  compactSearch: boolean;
+  setCompactSearch: (compact: boolean) => void;
+  discoverySearch: React.RefObject<HTMLInputElement | null>;
   section: string;
   account: string;
   room: string;
@@ -124,6 +130,28 @@ const flag = (code: string) =>
 function remaining(ms: number) {
   return ms >= 3600000 ? Math.ceil(ms / 3600000) + 'h' : Math.ceil(ms / 60000) + 'm';
 }
+const genres = [
+  'Sci-fi', 'Action', 'Adventure', 'Animation', 'Comedy', 'Crime', 'Documentary',
+  'Drama', 'Family', 'Fantasy', 'History', 'Horror', 'Mystery', 'Romance', 'Romantic comedy',
+  'Thriller', 'Psychological thriller', 'Musical', 'War', 'Western', 'Anime', 'Sports',
+  'Mindfuck', 'Disturbing', 'WTF',
+];
+
+function InvitationField({ initial = '', video }: { initial?: string; video: boolean }) {
+  const [remaining, setRemaining] = useState(200 - initial.length);
+  return (
+    <label className="ws-invitation">
+      Invitation · 200 characters
+      <span className="ws-note-box">
+        <textarea required name="invitation" rows={4} maxLength={200} defaultValue={initial}
+        placeholder={video ? 'Who wants to watch this live with me?' : 'Anyone up for a movie tonight? First-time viewers welcome.'}
+        onChange={e => setRemaining(200 - e.target.value.length)} />
+        <small aria-hidden="true" data-low={remaining <= 10}>{remaining < 200 ? remaining + ' left' : ''}</small>
+      </span>
+    </label>
+  );
+}
+
 function Invitation({ text }: { text: string }) {
   const [expanded, expand] = useState(false);
   const chars = Array.from(text);
@@ -176,6 +204,17 @@ async function api(account: string, action: string, fields: Fields = {}): Promis
 }
 
 type Match = { title: string; type: string; year?: number; poster: string };
+async function videoCovers(query: string, source: string): Promise<Match[]> {
+  const dm = source.trim().toLowerCase() === 'dailymotion';
+  const { items } = await request<{ items: { id: string; title: string; thumbnail?: string }[] }>(
+    dm ? 'provider:browse' : 'youtube:browse', { mode: dm ? 'dailymotion' : 'search', q: query }, 14000,
+  );
+  return items.flatMap(item => {
+    const poster = dm ? item.thumbnail : 'https://i.ytimg.com/vi/' + item.id + '/mqdefault.jpg';
+    return poster ? [{ poster, title: item.title, type: dm ? 'Dailymotion' : 'YouTube' }] : [];
+  }).slice(0, 6);
+}
+
 function Avatar({ person }: { person: Person }) {
   const src = person.photo || person.avatar;
   const [failed, fail] = useState('');
@@ -186,10 +225,20 @@ function Avatar({ person }: { person: Person }) {
   );
 }
 
+function VideoMark({ platform }: { platform: string }) {
+  const brand = providers.find(name => name.toLowerCase() === platform.trim().toLowerCase());
+  return brand ? (
+    <span className="ws-service" data-brand={brand} aria-hidden="true">
+      <ProviderMark provider={brand} />
+    </span>
+  ) : <Play className="ws-local-play" />;
+}
+
 function Photo({
   viewer,
   initial,
   poster = false,
+  source,
   account = '',
   title = '',
   onChoose,
@@ -200,6 +249,7 @@ function Photo({
   loading?: (v: boolean) => void;
   initial?: string;
   poster?: boolean;
+  source?: string;
   account?: string;
   title?: string;
 }) {
@@ -216,12 +266,19 @@ function Photo({
     set('');
     setMatches([]);
     report('');
-    if (!query) return;
+    if (!query || (source !== undefined && query.length < 3)) return;
     loading?.(true);
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       report('Looking for posters…');
       try {
+        if (source !== undefined) {
+          const covers = await videoCovers(query, source);
+          if (controller.signal.aborted) return;
+          setMatches(covers);
+          report(covers.length ? '' : 'No covers found. Choose your own photo or post without one.');
+          return;
+        }
         const res = await fetch('/api/world', {
           method: 'POST',
           signal: controller.signal,
@@ -236,17 +293,17 @@ function Photo({
         if (exact && removed?.title !== query) set(exact.poster);
         report(items.length ? '' : 'No match. You can upload a poster.');
       } catch {
-        if (!controller.signal.aborted) report('Search unavailable. You can upload a poster.');
+        if (!controller.signal.aborted) report('Search unavailable. Tap the pencil to add a cover.');
       } finally {
         if (!controller.signal.aborted) loading?.(false);
       }
-    }, 400);
+    }, source === undefined ? 400 : 650);
     return () => {
       clearTimeout(timer);
       controller.abort();
       loading?.(false);
     };
-  }, [account, title, poster, manual, loading, removed]);
+  }, [account, title, poster, manual, loading, removed, source]);
   const [src, set] = useState(initial || '');
   const [error, fail] = useState(false);
   async function resize(file: File) {
@@ -254,8 +311,8 @@ function Photo({
       if (file.size > 10000000 || !/^image\/(jpeg|png|webp)$/.test(file.type)) throw Error();
       const bitmap = await createImageBitmap(file);
       const canvas = document.createElement('canvas');
-      canvas.width = poster ? 240 : 112;
-      canvas.height = poster ? 360 : 112;
+      canvas.width = source !== undefined ? 384 : poster ? 240 : 112;
+      canvas.height = source !== undefined ? 216 : poster ? 360 : 112;
       const scale = Math.max(canvas.width / bitmap.width, canvas.height / bitmap.height);
       const w = bitmap.width * scale,
         h = bitmap.height * scale;
@@ -273,18 +330,9 @@ function Photo({
     }
   }
   return (
-    <div className="ws-photo">
+    <div className="ws-photo" data-video={source !== undefined || undefined}>
       {!poster && viewer && <Avatar person={{ ...viewer, photo: src }} />}
-      {poster && status === 'Looking for posters…' ? (
-        <Skeleton shape="poster" message={status} />
-      ) : poster && !src && !matches.length && (
-        <span className="ws-blank" role="img" aria-label="Empty poster">
-          <ImagePlus />
-        </span>
-      )}
-      {poster && src && !matches.length && (
-        <img className="ws-blank" referrerPolicy="no-referrer" src={src} alt="Preview" />
-      )}
+      {status === 'Looking for posters…' && <Skeleton shape="poster" message={status} />}
       {status && status !== 'Looking for posters…' && <small role="status">{status}</small>}
       {!!matches.length && (
         <div className="ws-matches" aria-label="Poster matches">
@@ -298,7 +346,7 @@ function Photo({
                 setMatches([]);
                 report('');
                 fail(false);
-                chosen.current = item.title;
+                chosen.current = source !== undefined ? title : item.title;
                 onChoose?.(item.title);
               }}
             >
@@ -306,7 +354,7 @@ function Photo({
               <span>
                 {item.title}
                 <small>
-                  {item.type} · {item.year}
+                  {item.type}{item.year && ' · ' + item.year}
                 </small>
               </span>
             </button>
@@ -314,32 +362,40 @@ function Photo({
         </div>
       )}
       <input type="hidden" name={poster ? 'poster' : 'photo'} value={src} />
-      <label>
-        {poster ? 'Choose poster' : 'Choose photo'}
-        <input
-          type="file"
-          accept="image/jpeg,image/png,image/webp"
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) void resize(f);
-          }}
-        />
-      </label>
-      {src && (
-        <button
-          type="button"
-          onClick={() => {
-            set('');
-            chosen.current = '';
-            override(false);
-            searchAgain({ title: title.trim() });
-            setMatches([]);
-            report('');
-          }}
-        >
-          Remove
-        </button>
-      )}
+      <div className={poster ? 'ws-cover' : 'ws-avatar-tools'}>
+        <label>
+          {poster ? src ? (
+            <img className="ws-blank" referrerPolicy="no-referrer" src={src} alt="Preview" />
+          ) : <Pencil aria-hidden="true" /> : 'Choose photo'}
+          <input
+            aria-label={poster ? (src ? 'Replace cover' : 'Choose cover') : 'Choose photo'}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = '';
+              if (f) void resize(f);
+            }}
+          />
+        </label>
+        {src && (
+          <button
+            type="button"
+            aria-label={poster ? 'Remove cover' : undefined}
+            onClick={() => {
+              set('');
+              fail(false);
+              chosen.current = '';
+              override(false);
+              searchAgain({ title: title.trim() });
+              setMatches([]);
+              report('');
+            }}
+          >
+            {poster ? <Trash2 aria-hidden="true" /> : 'Remove'}
+          </button>
+        )}
+      </div>
       {error && <small>Choose a JPG, PNG or WebP under 10 MB.</small>}
     </div>
   );
@@ -354,7 +410,7 @@ export async function preloadWorld(account: string, section: string, cache: Worl
     /* The active page handles retries and errors. */
   }
 }
-export default function WorldSpace({ counts, account, section, description, cache, preview }: Props) {
+export default function WorldSpace({ compactSearch, setCompactSearch, discoverySearch, counts, account, section, description, cache, preview }: Props) {
   const [data, setData] = useState<Snapshot | undefined>(() => cache.get(section));
   const [error, setError] = useState('');
   const [offline, setOffline] = useState('');
@@ -364,6 +420,9 @@ export default function WorldSpace({ counts, account, section, description, cach
   const [revision, refresh] = useState(0);
   useWorldUpdates(preview ? '' : account, section, refresh);
   const [finding, setFinding] = useState(false);
+  const [videoDraft, setVideoDraft] = useState(false);
+  const [platform, setPlatform] = useState('');
+  const [genre, setGenre] = useState('');
   const [title, setTitle] = useState('');
   const [offset, page] = useState(0);
   const [editing, edit] = useState<Post | 'new' | 'profile'>();
@@ -392,6 +451,10 @@ export default function WorldSpace({ counts, account, section, description, cach
   const [inbox, setInbox] = useState<Snapshot | undefined>(() => cache.get(section));
   const [emoji, showEmoji] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const lastScroll = useRef(0);
+  useEffect(() => {
+    if (profile && !preview && section === 'Discovery') setCompactSearch(false);
+  }, [profile, preview, section, setCompactSearch]);
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
   // Only replace content for a new view. Polling keeps the current results on screen.
@@ -745,6 +808,13 @@ export default function WorldSpace({ counts, account, section, description, cach
   const self = data?.people[account];
   const who = profile ? data?.people[profile] : self;
   const post = typeof editing === 'object' ? editing : undefined;
+  const video = post ? !!post.video : videoDraft;
+  function chooseKind(next: boolean) {
+    if (video === next) return;
+    setVideoDraft(next);
+    setTitle('');
+  }
+  const postSwipe = useTabSwipe(chooseKind);
   const empty = (
     <div className="ws-empty">
       <strong>
@@ -758,7 +828,7 @@ export default function WorldSpace({ counts, account, section, description, cach
               ? 'No ' + (sent ? 'outgoing' : 'incoming') + ' requests'
               : 'No connections yet'}
       </strong>
-      <p>{search ? 'Try another movie or series.' : description}</p>
+      <p>{search ? 'Try another title or topic.' : description}</p>
     </div>
   );
   const partner = [...(data?.connections ?? []), ...(inbox?.connections ?? [])].find(
@@ -963,11 +1033,12 @@ export default function WorldSpace({ counts, account, section, description, cach
         </dialog>
       )}
       {section === 'Discovery' && !profile && (
-        <div className="ws-search">
+        <div className="ws-search" inert={compactSearch}>
           <Search aria-hidden="true" />
           <input
             type="search"
-            placeholder="Search movies and series"
+            ref={discoverySearch}
+            placeholder="Search movies, series and videos"
             aria-label="Search movies and series"
             value={query}
             maxLength={100}
@@ -976,6 +1047,17 @@ export default function WorldSpace({ counts, account, section, description, cach
         </div>
       )}
       <div className="ws" role="region" aria-label={section} aria-busy={busy || waiting}
+        onScroll={({ currentTarget }) => {
+          if (section !== 'Discovery' || profile || preview) return;
+          const top = currentTarget.scrollTop;
+          currentTarget.classList.toggle('ws-scrolled', top > 1);
+          const down = top > lastScroll.current;
+          lastScroll.current = top;
+          if (!compactSearch && down && top > 10) {
+            discoverySearch.current?.blur();
+            setCompactSearch(true);
+          }
+        }}
         onTouchStart={(e) => {
           if (!profile || section === 'Connections') return;
           e.stopPropagation();
@@ -1006,6 +1088,7 @@ export default function WorldSpace({ counts, account, section, description, cach
         )}
         {editing ? (
           <form
+            {...(editing === 'new' ? postSwipe : {})}
             className={editing === 'profile' ? 'ws-form ws-editor' : 'ws-form'}
             onSubmit={submit}
           >
@@ -1064,11 +1147,20 @@ export default function WorldSpace({ counts, account, section, description, cach
               </>
             ) : (
               <>
+                {!post && <div className="ws-kinds" role="group" aria-label="Post type">
+                  {[false, true].map(isVideo => (
+                    <button type="button" key={String(isVideo)} aria-pressed={video === isVideo}
+                      onClick={() => chooseKind(isVideo)}>
+                      {isVideo ? 'Video or live stream' : 'Movie or series'}
+                    </button>
+                  ))}
+                </div>}
+                <input type="hidden" name="video" value={video ? '1' : '0'} />
                 <label>
-                  Movie or series
+                  {video ? 'Video, creator or topic' : 'Movie or series'}
                   <input
                     name="title"
-                    placeholder="Interstellar"
+                    placeholder={video ? 'IShowSpeed live, space facts…' : 'Interstellar'}
                     onChange={(e) => setTitle(e.target.value)}
                     required
                     readOnly={!!post}
@@ -1077,24 +1169,39 @@ export default function WorldSpace({ counts, account, section, description, cach
                   />
                 </label>
                 <Photo
-                  loading={setFinding}
-                  onChoose={post ? undefined : setTitle}
+                  key={video ? 'video' : 'movie'}
+                  source={video ? platform : undefined}
+                  loading={video ? undefined : setFinding}
+                  onChoose={post || video ? undefined : setTitle}
                   account={account}
                   initial={post?.poster}
                   title={post?.title || title}
                   poster
                 />
                 <div className="ws-pair">
-                  <label>
-                    Genre
-                    <input
-                      name="genre"
-                      placeholder="Sci-fi"
-                      required
-                      maxLength={40}
-                      defaultValue={post?.genre}
-                    />
-                  </label>
+                  <div className="ws-platform">
+                    <label>
+                      {video ? 'Platform' : 'Genre'}
+                      <input name="genre" required maxLength={40} placeholder={video ? 'YouTube' : 'Sci-fi, Action'}
+                        value={video ? platform : genre}
+                        onChange={e => (video ? setPlatform : setGenre)(e.target.value)} />
+                    </label>
+                    <span className="ws-picker">
+                      <ChevronDown aria-hidden="true" size={16} />
+                      <select aria-label={video ? 'Choose a service' : 'Choose a category'} value=""
+                        onChange={e => {
+                          const choice = e.target.value;
+                          if (video) return setPlatform(choice);
+                          const entries = genre.split(',').map(item => item.trim()).filter(Boolean);
+                          if (!entries.some(item => item.toLowerCase() === choice.toLowerCase()))
+                            setGenre([...entries, choice].join(', '));
+                        }}>
+                        <option value="" disabled>{video ? 'Choose a service' : 'Add a genre'}</option>
+                        {(video ? [...providers, 'Offline'] : genres).map(name =>
+                          <option key={name} disabled={!video && genre.trim().replace(/,+$/, '').length + (genre.trim() ? 2 : 0) + name.length > 40}>{name}</option>)}
+                      </select>
+                    </span>
+                  </div>
                   <label>
                     Language
                     <input
@@ -1115,24 +1222,7 @@ export default function WorldSpace({ counts, account, section, description, cach
                     placeholder="Tonight at 8 pm IST"
                   />
                 </label>
-                <label>
-                  Invitation · 200 characters
-                  <textarea
-                    onInput={e => {
-                      const note = e.currentTarget.nextElementSibling as HTMLElement;
-                      note.hidden = e.currentTarget.value.length < 200;
-                    }}
-                    required
-                    name="invitation"
-                    placeholder="Anyone up for a movie tonight? First-time viewers welcome."
-                    maxLength={200}
-                    rows={4}
-                    defaultValue={post?.invitation}
-                  />
-                  <small role="status" hidden={(post?.invitation.length ?? 0) < 200}>
-                    You’ve reached the 200-character limit.
-                  </small>
-                </label>
+                <InvitationField initial={post?.invitation} video={video} />
                 <small>Invitations expire 24 hours after posting.</small>
               </>
             )}
@@ -1156,6 +1246,9 @@ export default function WorldSpace({ counts, account, section, description, cach
                 className="ws-create"
                 onClick={() => {
                   setTitle('');
+                  setVideoDraft(false);
+                  setPlatform('');
+                  setGenre('');
                   edit('new');
                 }}
               >
@@ -1168,7 +1261,7 @@ export default function WorldSpace({ counts, account, section, description, cach
             )}
             {!showSkeleton && posts?.length === 0 && empty}
             {!showSkeleton && posts?.map((p) => (
-              <article key={p.id} className={mine ? 'ws-card' : 'ws-card ws-discovery'}>
+              <article key={p.id} data-video={!!p.video || undefined} className={mine ? 'ws-card' : 'ws-card ws-discovery'}>
                 {p.poster ? (
                   <button className="ws-poster" aria-label={'View poster for ' + p.title}
                     onClick={() => viewPoster({ src: p.poster!, title: p.title })}>
@@ -1176,7 +1269,7 @@ export default function WorldSpace({ counts, account, section, description, cach
                   </button>
                 ) : (
                   <div className="ws-poster" aria-hidden="true">
-                    <Film />
+                    {p.video ? <Play /> : <Film />}
                   </div>
                 )}
                 <div className="ws-top">
@@ -1195,11 +1288,11 @@ export default function WorldSpace({ counts, account, section, description, cach
                   <Invitation text={p.invitation} />
                   <div className="ws-tags">
                     {mine ? (
-                      <strong>{p.title}</strong>
+                      <strong>{!!p.video && <VideoMark platform={p.genre} />}{p.title}</strong>
                     ) : (
                       <div className="ws-title">
                         <strong>
-                          <Clapperboard />
+                          {p.video ? <VideoMark platform={p.genre} /> : <Clapperboard />}
                           <span>{p.title}</span>
                         </strong>
                       </div>
@@ -1231,7 +1324,7 @@ export default function WorldSpace({ counts, account, section, description, cach
                           {p.pending} pending {p.pending === 1 ? 'request' : 'requests'}
                         </small>
                       )}
-                      <button onClick={() => edit(p)}>Edit</button>
+                      <button onClick={() => { setPlatform(p.video ? p.genre : ''); setGenre(p.video ? '' : p.genre); edit(p); }}>Edit</button>
                       <button
                         className="ws-delete"
                         onClick={() =>

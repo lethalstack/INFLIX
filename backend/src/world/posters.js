@@ -40,3 +40,9 @@ export async function lookupPosters(title, request = fetch) {
   cache.set(key, { items, until: Date.now() + 3600000 });
   return items;
 }
+
+export function validVideoCover(value) {
+  if (typeof value !== 'string' || value.length > 1024) return false;
+  return /^https:\/\/i\.ytimg\.com\/vi\/[a-zA-Z0-9_-]{11}\/mqdefault\.jpg$/.test(value) ||
+    /^https:\/\/(?:[a-z0-9-]+\.)*dmcdn\.net\/[^\s\\]+$/i.test(value);
+}

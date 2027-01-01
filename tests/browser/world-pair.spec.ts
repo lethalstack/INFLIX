@@ -3,7 +3,7 @@ import { ensureAuthSchema, getAuthDb, closeAuthDb } from '../../backend/src/data
 import { createSession } from '../../backend/src/auth/services/sessions.js';
 import { randomUUID } from 'node:crypto';
 
-test('World private watch invitation across desktop and phone', async ({ browser, baseURL }) => {
+async function setup(browser: import('@playwright/test').Browser, baseURL: string | undefined) {
   test.skip(
     !process.env.TURSO_DATABASE_URL?.startsWith('file:') || process.env.WORLD_TEST_DB !== '1',
     'Requires isolated local test database',
@@ -32,6 +32,42 @@ test('World private watch invitation across desktop and phone', async ({ browser
   // Finish both test DB inserts before the server starts recording World presence.
   await a.page.locator('.world-button').click();
   await b.page.locator('.world-button').click();
+  return { a, b };
+}
+
+test('Video invitations share covers and receive interest', async ({browser, baseURL}) => {
+  test.skip(!process.env.WORLD_LIVE_POSTERS, 'Uses live video searches');
+  const {a, b} = await setup(browser, baseURL);
+  for (const viewer of [a, b]) viewer.page.on('dialog', dialog => dialog.accept());
+  await a.button('My Posts').click();
+  for (const [platform, topic] of [['YouTube', 'speed live'], ['Dailymotion', 'space facts']]) {
+    await a.button('Create post').click();
+    await a.button('Video or live stream').click();
+    await a.page.getByLabel('Platform').fill(platform);
+    await a.page.getByLabel('Video, creator or topic').fill(topic);
+    const first = a.page.locator('.ws-matches button').first();
+    await first.click({timeout: 18000});
+    const cover = await a.page.locator('input[name=poster]').inputValue();
+    expect(cover).toMatch(/^https:/);
+    await a.page.getByLabel('Language', {exact:true}).fill('English');
+    await a.page.getByLabel('Invitation ·').fill('Who wants to watch together?');
+    await a.button('Publish').click();
+    await expect(a.page.locator('.ws-card').filter({hasText:topic})).toBeVisible();
+    const card = b.page.locator('.ws-discovery').filter({hasText:topic});
+    await expect(card).toContainText(platform);
+    const image = card.locator('img.ws-poster');
+    await expect(image).toHaveAttribute('src', cover);
+    await image.evaluate((img: HTMLImageElement) => img.decode());
+    await card.getByRole('button', {name:"I'm Interested"}).tap();
+    await expect(card.getByText('Requested')).toBeVisible();
+  }
+  await a.button('Requests').click();
+  await expect(a.button('Accept')).toHaveCount(2);
+  await closeAuthDb();
+});
+
+test('World private watch invitation across desktop and phone', async ({ browser, baseURL }) => {
+  const { a, b } = await setup(browser, baseURL);
   if (process.env.WORLD_LIVE_POSTERS) {
     await b.button('My Posts').click();
     await b.button('Create post').click();

@@ -4,7 +4,7 @@ import { useRoomBack } from '../useRoomBack';
 import { flushSync } from 'react-dom';
 import { type RefObject, useLayoutEffect, useEffect, useRef, useState } from 'react';
 import { sections } from './sections';
-import { Film, UsersRound, Zap } from 'lucide-react';
+import { Film, Search, UsersRound, Zap } from 'lucide-react';
 import WorldSpace, { preloadWorld } from './WorldSpace';
 
 import './WorldPanel.css';
@@ -47,6 +47,9 @@ export default function WorldPanel({
 }: Props) {
   const [chosen, setSection] = useState<Section | null>(null);
   const section = accountId ? chosen ?? sections[0] : null;
+  const [compactSearch, setCompactSearch] = useState(false);
+  const discoverySearch = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => setCompactSearch(false), [accountId]);
   const [reset, restart] = useState(0);
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const pages = useRef<HTMLDivElement>(null);
@@ -240,6 +243,16 @@ export default function WorldPanel({
           </>
         )}
         <nav className="world-nav" aria-label="World sections">
+          {section?.name === 'Discovery' && (
+            <button className="world-search-toggle" aria-label="Open search" type="button"
+              inert={!compactSearch} aria-hidden={!compactSearch}
+              onClick={() => {
+                flushSync(() => setCompactSearch(false));
+                discoverySearch.current?.focus({ preventScroll: true });
+              }}>
+              <Search aria-hidden="true" />
+            </button>
+          )}
           {(section ? sections : welcomeSections).map((item) => (
             <button
               key={item.name}
@@ -286,6 +299,9 @@ export default function WorldPanel({
                 } as React.CSSProperties}
               >
                 <WorldSpace
+                  compactSearch={compactSearch}
+                  setCompactSearch={setCompactSearch}
+                  discoverySearch={discoverySearch}
                   counts={unread}
                   cache={cache}
                   preview={item !== section}

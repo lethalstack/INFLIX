@@ -519,16 +519,7 @@ useEffect(() => {
           onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
           aria-label="INFLIX home"
         >
-          <svg className="l-brand-symbol" viewBox="118 150 276 205" aria-hidden="true">
-            <path
-              d="M151 189V321M224 321V184L360 296V204"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="58"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
+          <img className="l-brand-symbol" src="/wordmark-symbol.svg" alt="" />
           <span className="l-brand-word">INFLIX</span>
         </button>
 

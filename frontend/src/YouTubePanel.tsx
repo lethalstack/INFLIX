@@ -71,7 +71,7 @@ function YouTubeMark({ width = 22 }) {
   );
 }
 
-const providers = ['YouTube', 'Vimeo', 'Twitch'] as const;
+export const providers = ['YouTube', 'Dailymotion', 'Twitch', 'Kick', 'Vimeo', 'Rumble'] as const;
 type Provider = (typeof providers)[number];
 export type DiscoveryTab = false | Provider;
 
@@ -79,7 +79,13 @@ export function ProviderMark({ provider }: { provider: Provider }) {
   if (provider === 'YouTube') return <YouTubeMark />;
   return (
     <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="currentColor">
-      {provider === 'Vimeo' ? (
+      {provider === 'Dailymotion' ? (
+        <path fillRule="evenodd" d="M17 3l4-1v20h-4v-1.5A8 8 0 1 1 17 8zm-5 7a4 4 0 1 0 0 8 4 4 0 0 0 0-8" />
+      ) : provider === 'Kick' ? (
+        <path d="M2 3h6v6h3V6h3V3h8v6h-3v2h-3v2h3v2h3v6h-8v-3h-3v-3H8v6H2z" />
+      ) : provider === 'Rumble' ? (
+        <path fillRule="evenodd" d="M3 5Q3 1 7 2L21 10Q24 12 21 14L7 22Q3 23 3 19ZM9 8v8l7-4z" />
+      ) : provider === 'Vimeo' ? (
         <path d="M23.98 6.42c-.11 2.34-1.74 5.56-4.9 9.65-3.27 4.27-6.03 6.4-8.29 6.4-1.4 0-2.58-1.29-3.55-3.87L5.3 11.5C4.58 8.91 3.81 7.62 3 7.62c-.18 0-.81.38-1.89 1.13L0 7.3l3.51-3.12C5.09 2.81 6.28 2.1 7.07 2.03c1.87-.18 3.02 1.09 3.45 3.82.47 2.94.79 4.77.97 5.48.54 2.44 1.13 3.66 1.78 3.66.5 0 1.26-.79 2.26-2.37 1-1.58 1.54-2.78 1.61-3.6.15-1.37-.39-2.05-1.61-2.05-.58 0-1.17.13-1.78.38 1.18-3.88 3.44-5.76 6.78-5.65 2.47.07 3.62 1.65 3.45 4.72Z" />
       ) : (
         <path
@@ -95,9 +101,13 @@ export function YouTubeTabs({
   count,
   open,
   toggle,
+  more,
+  watchTabs,
 }: {
   count: number;
   open: DiscoveryTab;
+  more: () => void;
+  watchTabs: readonly Provider[];
   toggle: (value: DiscoveryTab) => void;
 }) {
   return (
@@ -105,22 +115,23 @@ export function YouTubeTabs({
       <button aria-pressed={!open} onClick={() => toggle(false)}>
         Queue ({count})
       </button>
-      {providers.map((name) => (
-        <button
-          key={name}
-          aria-label={name}
-          title={name}
-          aria-pressed={open === name}
-          onClick={() => toggle(name)}
-        >
+      {watchTabs.map(name => (
+        <button key={name} data-brand={name} aria-label={name} title={name}
+          aria-pressed={open === name} onClick={() => toggle(name)}>
           <ProviderMark provider={name} />
         </button>
       ))}
+      <button className="yt-more-services" aria-label="More services" aria-haspopup="dialog"
+        onClick={more}>
+        <svg width="14" height="14" viewBox="0 0 18 18" aria-hidden="true">
+          <path d="M2 6h14M2 12h9" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+        </svg>
+      </button>
     </div>
   );
 }
 
-export type VimeoSession = {
+export type ProviderSession = {
   term: string;
   query: string;
   top: number;
@@ -196,14 +207,16 @@ function Feed<T extends { id: string }>({
         </div>
       ) : error ? (
         <div className="yt-note" role="status">
-          {error} <button onClick={() => load(data.next)}>Retry</button>
+          {error} {provider === 'Rumble' && args.mode === 'rumble' && 'q' in args && !String(args.q).startsWith('http')
+            ? <a className="yt-more" href={'https://rumble.com/search/video?q=' + encodeURIComponent(String(args.q))} target="_blank" rel="noreferrer">Search on Rumble ↗</a>
+            : <button onClick={() => load(data.next)}>Retry</button>}
         </div>
       ) : data.next ? (
         <button className="yt-more" onClick={() => load(data.next)}>
           Load more <ChevronDown size={14} />
         </button>
       ) : !data.items.length ? (
-        <p className="yt-note">Nothing to show here yet.</p>
+        <p className="yt-note">{provider === 'Kick' ? 'No Kick channels found. Try a channel name or paste a Kick channel link.' : 'Nothing to show here yet.'}</p>
       ) : null}
     </>
   );
@@ -247,8 +260,10 @@ function CommentRow({ item: c }: { item: Comment }) {
   );
 }
 type Props = {
-  vimeo?: VimeoSession;
+  session?: ProviderSession;
   provider: Provider;
+  more: () => void;
+  watchTabs: readonly Provider[];
   toggle: (value: DiscoveryTab) => void;
   room: Room;
   host: boolean;
@@ -259,9 +274,11 @@ type Props = {
   notify: (s: string) => void;
 };
 export function YouTubePanel({
-  vimeo,
+  session,
   provider,
   toggle,
+  more,
+  watchTabs,
   room,
   host,
   auto,
@@ -280,14 +297,27 @@ export function YouTubePanel({
   const chatOpen = !!liveChannel && chatChannel === liveChannel;
   useEffect(() => setChatChannel(''), [liveChannel]);
   const id = youtube && youtubeId(current?.url || '');
-  const [term, type] = useState(vimeo?.term ?? ''),
-    [query, search] = useState(vimeo?.query ?? '');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchInput = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    if (searchOpen) searchInput.current?.focus();
+  }, [searchOpen]);
+  useEffect(() => {
+    if (!searchOpen) return;
+    const dismiss = (event: PointerEvent) => {
+      if (!searchInput.current?.form?.contains(event.target as Node)) setSearchOpen(false);
+    };
+    document.addEventListener('pointerdown', dismiss, true);
+    return () => document.removeEventListener('pointerdown', dismiss, true);
+  }, [searchOpen]);
+  const [term, type] = useState(session?.term ?? ''),
+    [query, search] = useState(session?.query ?? '');
   function submit(value: string) {
     setChatChannel('');
-    if (vimeo && vimeo.query !== value) {
-      vimeo.query = value;
-      vimeo.top = 0;
-      vimeo.results = undefined;
+    if (session && session.query !== value) {
+      session.query = value;
+      session.top = 0;
+      session.results = undefined;
     }
     search(value);
   }
@@ -295,8 +325,9 @@ export function YouTubePanel({
   const [order, sort] = useState('relevance'),
     [pending, mark] = useState('');
   const args =
-    provider === 'Vimeo'
-      ? { mode: 'vimeo', q: query }
+    provider === 'Kick' ? { mode: 'kick', q: query || undefined } :
+    !youtube && provider !== 'Twitch'
+      ? { mode: provider.toLowerCase(), q: query }
       : provider === 'Twitch'
         ? channel
           ? { mode: 'vod', channel: channel.channelId }
@@ -307,14 +338,14 @@ export function YouTubePanel({
   const feedKey = JSON.stringify(args);
   const scroll = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    scroll.current?.scrollTo(0, vimeo?.top ?? 0);
-  }, [feedKey, vimeo]);
+    scroll.current?.scrollTo(0, session?.top ?? 0);
+  }, [feedKey, session]);
   const queued = new Set(room.playlist.map((m) => youtubeId(m.url)));
   const comments = !query && mode === 'comments' && id;
   function reset() {
     setChannel(null);
     submit('');
-    if (vimeo) vimeo.term = '';
+    if (session) session.term = '';
     type('');
     select('related');
   }
@@ -325,6 +356,12 @@ export function YouTubePanel({
     }
     mark(v.id);
     try {
+      if (provider === 'Rumble' && v.url && !v.url.includes('/embed/')) {
+        const result = await request<Results<Video>>('provider:browse', { mode: 'rumble', q: v.url }, 14000);
+        const resolved = result.items[0]?.url;
+        if (!resolved) throw new Error('This Rumble video cannot be embedded.');
+        v = { ...v, url: resolved };
+      }
       if (now) {
         if (v.url) await request('provider:play', { url: v.url, title: v.title.slice(0, 100) });
         else {
@@ -351,16 +388,31 @@ export function YouTubePanel({
         className="yt-scroll"
         ref={scroll}
         onScroll={(e) => {
-          if (vimeo) vimeo.top = e.currentTarget.scrollTop;
+          if (session) session.top = e.currentTarget.scrollTop;
           e.currentTarget.classList.toggle('is-scrolled', e.currentTarget.scrollTop > 4);
         }}
       >
         <div className="yt-bar">
           <div className="yt-head">
-            <YouTubeTabs count={room.playlist.length} open={provider} toggle={toggle} />
-            <form
+            <YouTubeTabs watchTabs={watchTabs} more={more} count={room.playlist.length} open={provider} toggle={toggle} />
+            <form data-expanded={searchOpen}
+              onPointerDown={e => {
+                // Keep focus inside the field on browsers that blur before button clicks.
+                if (searchOpen && (e.target as Element).closest('button')) e.preventDefault();
+              }}
+              onBlur={e => {
+                if (!e.currentTarget.contains(e.relatedTarget)) setSearchOpen(false);
+              }}
+              onKeyDown={e => {
+                if (e.key === 'Escape') {
+                  e.stopPropagation();
+                  setSearchOpen(false);
+                  e.currentTarget.querySelector('button')?.focus();
+                }
+              }}
               onSubmit={(e) => {
                 e.preventDefault();
+                setSearchOpen(false);
                 if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
                 setChannel(null);
                 submit(term.trim());
@@ -369,36 +421,41 @@ export function YouTubePanel({
             >
               <button
                 aria-label={'Search ' + provider}
+                aria-expanded={searchOpen}
                 type="submit"
-                onClick={(e) => {
-                  if (!term.trim()) {
+                onClick={e => {
+                  if (!searchOpen || !term.trim()) {
                     e.preventDefault();
-                    e.currentTarget.form?.querySelector('input')?.focus();
+                    setSearchOpen(true);
+                    searchInput.current?.focus();
                   }
                 }}
               >
                 <Search size={17} />
               </button>
               <input
+                ref={searchInput}
                 aria-label={'Search ' + provider}
                 type="search"
+                hidden={!searchOpen}
                 spellCheck={false}
-                placeholder="Search"
-                maxLength={100}
+                placeholder={provider === 'Kick' ? 'Search Kick channels' : provider === 'Rumble' ? 'Search or paste a Rumble link' : 'Search'}
+                maxLength={provider === 'Rumble' ? 2048 : 100}
                 value={term}
                 onChange={(e) => {
-                  if (vimeo) vimeo.term = e.target.value;
+                  if (session) session.term = e.target.value;
                   type(e.target.value);
                 }}
               />
-              {(term || query) && (
-                <button type="button" aria-label="Clear search" onClick={reset}>
+              {searchOpen && (
+                <button type="button" aria-label={term || query ? 'Clear search' : 'Close search'}
+                  onClick={() => { reset(); setSearchOpen(false); }}>
                   <X size={16} />
                 </button>
               )}
             </form>
           </div>
-          {provider === 'Twitch' && (
+          {(provider === 'Twitch' || provider === 'Kick') && (
             <div className="yt-tools">
               {chatOpen ? (
                 <button onClick={() => setChatChannel('')}>
@@ -411,8 +468,10 @@ export function YouTubePanel({
                 </button>
               ) : (
                 <span>
-                  {query ? 'Channels' : 'Live now'}
-                  {!liveChannel && ' · Search by channel'}
+                  {provider === 'Kick' && query ? (
+                    <button onClick={reset}><ArrowLeft size={15} /> Live now</button>
+                  ) : query ? 'Channels' : 'Live now'}
+                  {!liveChannel && !(provider === 'Kick' && query) && ' · Search by channel'}
                 </span>
               )}
               {liveChannel && !chatOpen && (
@@ -452,7 +511,7 @@ export function YouTubePanel({
             This room server needs an update for YouTube discovery. You can still add a link in
             Queue.
           </div>
-        ) : query || id || provider === 'Twitch' ? (
+        ) : query || id || provider === 'Twitch' || provider === 'Kick' ? (
           comments ? (
             <Feed<Comment>
               key={feedKey}
@@ -461,19 +520,20 @@ export function YouTubePanel({
             />
           ) : (
             <Feed<Video>
-              cache={vimeo}
+              cache={session}
               provider={provider}
               key={feedKey}
               args={args}
               render={(v) => {
+                const kickOffline = provider === 'Kick' && v.live === false;
                 const added = v.url ? room.playlist.some((m) => m.url === v.url) : queued.has(v.id);
                 const active = v.url ? current?.url === v.url : v.id === id;
                 return (
                   <article className="yt-video">
                     <button
                       className="yt-main"
-                      disabled={!v.offline && (!canControl || !!pending || active)}
-                      aria-label={(v.offline ? 'Videos by ' : 'Play now: ') + v.title}
+                      disabled={kickOffline || (!v.offline && (!canControl || !!pending || active))}
+                      aria-label={(kickOffline ? 'Offline: ' : v.offline ? 'Videos by ' : 'Play now: ') + v.title}
                       onClick={() => choose(v, true)}
                     >
                       <span className="yt-thumb">
@@ -486,8 +546,8 @@ export function YouTubePanel({
                             alt=""
                           />
                         )}
-                        <small>{v.offline ? 'Offline' : duration(v)}</small>
-                        {canControl && !v.offline && <Play size={18} />}
+                        {(v.offline || v.live || v.duration) && <small>{v.offline ? 'Offline' : duration(v)}</small>}
+                        {canControl && !kickOffline && !v.offline && <Play size={18} />}
                       </span>
                       <span className="yt-copy">
                         <strong>{v.title}</strong>
@@ -519,7 +579,7 @@ export function YouTubePanel({
                         <ExternalLink size={14} />
                       </a>
                     )}
-                    {canAdd && !v.offline && (
+                    {canAdd && !kickOffline && !v.offline && (
                       <button
                         className="yt-add"
                         aria-label={(added ? 'Queued: ' : 'Add to queue: ') + v.title}
@@ -539,7 +599,8 @@ export function YouTubePanel({
             <div className="yt-empty-mark">
               {youtube ? <YouTubeMark width={25} /> : <ProviderMark provider={provider} />}
             </div>
-            <p>Search for your favourite {provider} videos here.</p>
+            <p>{provider === 'Rumble' ? 'Find a video or paste a Rumble link here.' :
+              'Search for your favourite ' + provider + ' videos here.'}</p>
           </div>
         )}
       </div>
@@ -622,11 +683,14 @@ export function UpNext({
     return () => clearTimeout(timer);
   }, [seconds, clip, current, revision]);
   return (
-    <div className="yt-next">
-      <span>
-        {clip ? 'Up next in ' + seconds + 's · ' + clip.title : 'Finding the next video…'}
-      </span>
-      <button onClick={cancel}>Cancel</button>
-    </div>
+    <>
+      <div className="yt-next-shade" aria-hidden="true" />
+      <div className="yt-next">
+        <span>
+          {clip ? 'Up next in ' + seconds + 's · ' + clip.title : 'Finding the next video…'}
+        </span>
+        <button onClick={cancel}>Cancel</button>
+      </div>
+    </>
   );
 }

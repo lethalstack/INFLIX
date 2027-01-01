@@ -4,17 +4,17 @@
 import { YT_STATE, type YouTubeEngine } from './youtube';
 
 export type Embed = {
-  site: 'vimeo' | 'facebook' | 'twitch' | 'dailymotion' | 'rumble';
+  site: 'vimeo' | 'facebook' | 'twitch' | 'dailymotion' | 'rumble' | 'kick';
   url: string;
 };
 
 export type SyncedEmbed = {
-  site: 'vimeo' | 'facebook' | 'twitch';
+  site: 'vimeo' | 'facebook' | 'twitch' | 'dailymotion';
   url: string;
 };
 
 export function isSyncedEmbed(embed: Embed): embed is SyncedEmbed {
-  return embed.site === 'vimeo' || embed.site === 'facebook' || embed.site === 'twitch';
+  return embed.site === 'vimeo' || embed.site === 'facebook' || embed.site === 'twitch' || embed.site === 'dailymotion';
 }
 
 
@@ -49,6 +49,11 @@ export function embedFor(link: string): Embed | null {
 
   const host = url.hostname.toLowerCase().replace(/^(www|m|web|player)\./, '');
 
+  if (url.protocol === 'https:' && !url.username && !url.password && !url.port && host === 'kick.com') {
+    const channel = url.pathname.match(/^\/([a-z0-9_-]{1,40})\/?$/i)?.[1];
+    if (channel) return { site: 'kick', url: 'https://player.kick.com/' + channel };
+  }
+
   // Rumble official iframe links.
   if (
     url.protocol === 'https:' &&
@@ -57,7 +62,7 @@ export function embedFor(link: string): Embed | null {
     !url.port &&
     host === 'rumble.com'
   ) {
-    const id = url.pathname.match(/^\/embed\/(v[a-z0-9]+)\/?$/i)?.[1];
+    const id = url.pathname.match(/^\/embed\/(?:u[a-z0-9]+\.)?(v[a-z0-9]+)\/?$/i)?.[1];
 
     if (id) {
       return {
@@ -140,6 +145,52 @@ function loadScript(src: string) {
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
+const dailymotion: Setup = async (mount, url, emit, fail) => {
+  await loadScript('https://geo.dailymotion.com/libs/player/x8lr5.js');
+  if (!mount.isConnected) throw new DOMException('Player removed', 'AbortError');
+  const sdk = (window as any).dailymotion;
+  // The SDK replaces its target. Keep the room's mount intact for teardown.
+  const target = document.createElement('div');
+  target.id = 'dm-' + crypto.randomUUID();
+  mount.append(target);
+  const player = await sdk.createPlayer(target.id, {
+    video: url.searchParams.get('video'),
+    params: { autostart: 'off' },
+  });
+  let position = 0, duration = NaN, ended = false;
+  const track = (state: { videoTime: number; videoDuration: number }) => {
+    if (Number.isFinite(state.videoTime)) position = state.videoTime;
+    if (state.videoDuration > 0) duration = state.videoDuration;
+  };
+  const events = sdk.events;
+  player.on(events.VIDEO_TIMECHANGE, track);
+  player.on(events.VIDEO_PLAYING, (state: Parameters<typeof track>[0]) => {
+    ended = false;
+    track(state);
+    emit('playing');
+  });
+  player.on(events.VIDEO_BUFFERING, () => { if (!ended) emit('buffering'); });
+  player.on(events.VIDEO_PAUSE, () => { if (!ended) emit('paused'); });
+  player.on(events.VIDEO_END, () => { ended = true; emit('ended'); });
+  player.on(events.PLAYER_ERROR, () => fail('Dailymotion could not play this video.'));
+  track(await player.getState());
+  return {
+    play: () => player.play(),
+    pause: () => void Promise.resolve(player.pause()).catch(() => {}),
+    seek(seconds) {
+      position = seconds;
+      void Promise.resolve(player.seek(seconds)).catch(() => {});
+    },
+    time: () => position,
+    duration: () => duration,
+    setVolume(volume, muted) {
+      void Promise.resolve(player.setVolume(volume)).catch(() => {});
+      void Promise.resolve(player.setMute(muted)).catch(() => {});
+    },
+    destroy: () => void Promise.resolve(player.destroy()).catch(() => {}),
+  };
+};
+
 const vimeo: Setup = async (mount, url, emit, fail) => {
   await loadScript('https://player.vimeo.com/api/player.js');
   const player = new (window as any).Vimeo.Player(mount, {
@@ -366,9 +417,10 @@ const facebook: Setup = async (mount, url, emit, fail) => {
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
 
-type SyncedSite = 'vimeo' | 'facebook' | 'twitch';
+type SyncedSite = SyncedEmbed['site'];
 
 const sites: Record<SyncedSite, Setup> = {
+  dailymotion,
   vimeo,
   facebook,
   twitch,
@@ -394,12 +446,7 @@ export async function createEmbedEngine(
   signal?: AbortSignal,
 ): Promise<YouTubeEngine> {
   const mount = document.createElement('div');
-mount.className =
-  embed.site === 'twitch'
-    ? 'embed-frame twitch-frame'
-    : embed.site === 'vimeo'
-      ? 'embed-frame vimeo-frame'
-      : 'embed-frame';
+  mount.className = 'embed-frame ' + embed.site + '-frame';
   host.replaceChildren(mount);
   let status: Status = 'idle',
     rate = 1,

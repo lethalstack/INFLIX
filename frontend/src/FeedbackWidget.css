@@ -10,8 +10,8 @@
 
 .feedback-trigger {
   position: fixed;
-  right: 24px;
-  bottom: 0;
+  right: 0;
+  bottom: max(24px, env(safe-area-inset-bottom));
   z-index: 90;
 
   display: inline-flex;
@@ -19,11 +19,11 @@
   justify-content: center;
   gap: 8px;
 
-  height: 36px;
-  padding: 0 16px;
+  width: 36px;
+  padding: 12px 0;
 
   border: 0;
-  border-radius: 17px 17px 0 0;
+  border-radius: 17px 0 0 17px;
 
   background: #191a1f;
   color: #f5f5f7;
@@ -460,5 +460,12 @@ backdrop-filter: none;
   .feedback-trigger,
   .feedback-backdrop:not(.legal-feedback) {
     display: none !important;
+  }
+}
+
+@media (min-width: 601px) {
+  body:has(.feedback-trigger, .feedback-backdrop) .inflix-install-floating {
+    right: max(60px, env(safe-area-inset-right));
+    width: min(500px, calc(100vw - 80px));
   }
 }

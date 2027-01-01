@@ -1,7 +1,7 @@
 import messageEmojis from '../../../shared/messageReactions.json' with { type: 'json' };
 import { prohibited } from '../safety.js';
 import { queueWorld, queueOnline, queueParty } from '../push.js';
-import { validPoster } from './posters.js';
+import { validPoster, validVideoCover } from './posters.js';
 import { randomUUID } from 'node:crypto';
 import { getAuthDb } from '../database/db.js';
 
@@ -156,16 +156,18 @@ export async function worldAction(user, input, clock = Date.now) {
       case 'save': {
         result.audience = { sections: ['Discovery', 'My Posts'] };
         const title = field(input.title, 100);
+        const video = input.video === '1';
         const values = [
           title,
           field(input.genre, 40),
           field(input.language, 40),
           field(input.invitation, 200),
           field(input.preferred, 60, true),
-          validPoster(input.poster) ? input.poster : image(input.poster),
+          (video ? validVideoCover : validPoster)(input.poster) ? input.poster : image(input.poster),
+          Number(video),
         ];
         const posts = await rows(
-          'SELECT id,title FROM world_posts WHERE owner=? AND ' + active,
+          'SELECT id,title,video FROM world_posts WHERE owner=? AND ' + active,
           user,
           now,
         );
@@ -176,9 +178,9 @@ export async function worldAction(user, input, clock = Date.now) {
         );
         if (id) {
           const old = posts.find((p) => p.id === id);
-          requireValue(old && old.title === title, 'Close this invitation to change the title.');
+          requireValue(old && old.video === Number(video) && old.title === title, 'Close this invitation to change the title.');
           await changed(
-            'UPDATE world_posts SET title=?,genre=?,language=?,invitation=?,preferred=?,poster=? WHERE id=? AND owner=?',
+            'UPDATE world_posts SET title=?,genre=?,language=?,invitation=?,preferred=?,poster=?,video=? WHERE id=? AND owner=?',
             ...values,
             id,
             user,
@@ -187,7 +189,7 @@ export async function worldAction(user, input, clock = Date.now) {
           requireValue(posts.length < 5, 'Close an invitation first. You can have five active posts.');
           const postId = randomUUID();
           await run(
-            'INSERT INTO world_posts(id,owner,title,genre,language,invitation,preferred,poster,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?)',
+            'INSERT INTO world_posts(id,owner,title,genre,language,invitation,preferred,poster,video,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
             postId,
             user,
             ...values,

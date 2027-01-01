@@ -42,6 +42,7 @@ async function addVideo(page: Page, title: string) {
     .getByRole('button', { name: /Add media|Upload file/ })
     .first()
     .click();
+  await page.getByRole('tab', {name: 'Paste a link'}).click();
   await page.getByLabel('Media link').fill('https://media.example.test/flower.mp4');
   await page.getByLabel('Give it a title').fill(title);
   await page.getByRole('button', { name: 'Add to our queue' }).click();
@@ -807,7 +808,7 @@ test('blocked peer routes still deliver local video and a changing screen previe
     });
     await enter(phone, 'Viewer', page.url());
     await page.getByRole('button', {name: 'Upload file'}).click();
-    await page.getByRole('tab', {name: 'Play without uploading'}).click();
+    await page.getByRole('tab', {name: 'Local file'}).click();
     await page.getByLabel('Video or song').setInputFiles(path.resolve('tests/fixtures/flower.mp4'));
     await page.getByRole('button', {name: 'Add to our queue'}).click();
     const video = phone.locator('.player-screen video');
@@ -891,7 +892,7 @@ for (const route of ['high latency relay', 'stalled direct channel'])
       }, route === 'stalled direct channel');
       await enter(phone, 'Viewer', page.url());
       await page.getByRole('button', { name: 'Upload file' }).click();
-      await page.getByRole('tab', { name: 'Play without uploading' }).click();
+      await page.getByRole('tab', { name: 'Local file' }).click();
       await page.getByLabel('Video or song').setInputFiles(fixture!);
       await page.getByRole('button', { name: 'Add to our queue' }).click();
       const video = phone.locator('.player-screen video');
@@ -992,7 +993,7 @@ test.describe.parallel('movie endurance', () => {
         await enter(source, 'Host');
         await enter(viewer, 'Viewer', source.url());
         await source.getByRole('button', { name: 'Upload file' }).click();
-        await source.getByRole('tab', { name: 'Play without uploading' }).click();
+        await source.getByRole('tab', { name: 'Local file' }).click();
         await source.getByLabel('Video or song').setInputFiles(fixture!);
         await source.getByRole('button', { name: 'Add to our queue' }).click();
         const video = viewer.locator('.player-screen video');
@@ -1120,7 +1121,7 @@ for (const offline of [false, true])
         await enter(page, 'Host');
         await enter(second, 'Second', page.url());
         await page.getByRole('button', { name: 'Upload file' }).click();
-        await page.getByRole('tab', { name: 'Play without uploading' }).click();
+        await page.getByRole('tab', { name: 'Local file' }).click();
         await page.getByLabel('Video or song').setInputFiles(fixture!);
         await page.getByRole('button', { name: 'Add to our queue' }).click();
         const time = (p: Page) =>
@@ -1210,7 +1211,7 @@ test('a restricted preload on a phone never blocks host play or resume', async (
       });
     });
     await page.getByRole('button', { name: 'Upload file' }).click();
-    await page.getByRole('tab', { name: 'Play without uploading' }).click();
+    await page.getByRole('tab', { name: 'Local file' }).click();
     await page.getByLabel('Video or song').setInputFiles('tests/fixtures/flower.mp4');
     await page.getByRole('button', { name: 'Add to our queue' }).click();
     const play = page.getByRole('button', { name: 'Play for everyone', exact: true }).first();
@@ -1243,7 +1244,7 @@ test('a solo host keeps watching when a phone joins after one minute', async ({ 
   try {
     await enter(page, 'Host');
     await page.getByRole('button', { name: 'Upload file' }).click();
-    await page.getByRole('tab', { name: 'Play without uploading' }).click();
+    await page.getByRole('tab', { name: 'Local file' }).click();
     await page.getByLabel('Video or song').setInputFiles(fixture!);
     await page.getByRole('button', { name: 'Add to our queue' }).click();
     await page.getByRole('button', { name: 'Play for everyone', exact: true }).first().click();
@@ -1281,7 +1282,7 @@ test('ten people start a local movie together without individual play clicks', a
       await enter(guest, 'Guest ' + i, page.url());
     }
     await page.getByRole('button', { name: 'Upload file' }).click();
-    await page.getByRole('tab', { name: 'Play without uploading' }).click();
+    await page.getByRole('tab', { name: 'Local file' }).click();
     await page.getByLabel('Video or song').setInputFiles(fixture!);
     await page.getByRole('button', { name: 'Add to our queue' }).click();
     await page.getByRole('button', { name: 'Play for everyone', exact: true }).first().click();

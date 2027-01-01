@@ -59,7 +59,7 @@ export async function resolveRumble(value) {
     embed.username ||
     embed.password ||
     embed.port ||
-    !/^\/embed\/v[a-z0-9]+\/?$/i.test(embed.pathname)
+    !/^\/embed\/(?:u[a-z0-9]+\.)?v[a-z0-9]+\/?$/i.test(embed.pathname)
   ) {
     throw new Error('Rumble returned an unsupported player URL.');
   }

@@ -102,6 +102,7 @@ test.describe('mobile room account and screenshots', () => {
     });
     await createRoom(page);
     await page.getByRole('button', { name: 'Upload file' }).tap();
+    await page.getByRole('tab', {name: 'Paste a link'}).click();
     await page.getByLabel('Media link').fill('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
     await page.getByLabel('Give it a title').fill('Test video');
     await page.getByRole('button', { name: 'Add to our queue' }).tap();
@@ -118,6 +119,7 @@ test.describe('mobile room account and screenshots', () => {
 test('desktop YouTube capture prefers the tab and stops sharing after one frame', async ({ page }) => {
   await createRoom(page);
   await page.getByRole('button', { name: 'Upload file' }).click();
+  await page.getByRole('tab', {name: 'Paste a link'}).click();
   await page.getByLabel('Media link').fill('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
   await page.getByLabel('Give it a title').fill('Test video');
   await page.getByRole('button', { name: 'Add to our queue' }).click();

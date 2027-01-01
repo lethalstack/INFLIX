@@ -68,9 +68,26 @@ for (const width of [390, 1440])
       await page.locator('.dock-primary').tap();
       await expect(page.locator('.drawer-head')).toHaveCount(0);
       await expect(page.locator('.drawer-card .lucide-upload')).toHaveCount(2);
-      for (const name of ['YouTube', 'Vimeo', 'Twitch']) {
+      for (const name of ['YouTube', 'Dailymotion', 'Twitch']) {
         await swipeLeft();
         await expect(page.locator('.yt-tabs')).toHaveAttribute('data-open', name);
+        await expect(page.locator('.yt-tabs [aria-pressed=true]')).toBeInViewport({ ratio: 0.95 });
+        await expect(page.locator('.yt-tabs > button:first-child')).toBeInViewport({ ratio: 0.95 });
+      }
+      await swipeLeft();
+      await expect(page.locator('.yt-tabs')).toHaveAttribute('data-open', 'Twitch');
+      await expect(page.locator('.room-sidebar')).toBeHidden();
+      for (const name of ['Kick', 'Vimeo', 'Rumble', 'Twitch']) {
+        await page.getByLabel('More services').tap();
+        await page.locator('.room-sidebar').getByRole('button', {name, exact:true}).tap();
+        const tabs = page.locator('.yt-tabs');
+        await expect(tabs.locator('[data-brand]').nth(2)).toHaveAttribute('data-brand', name);
+        await expect(tabs.getByLabel(name)).toHaveAttribute('aria-pressed', 'true');
+        await tabs.getByLabel('Dailymotion').tap();
+        await swipeLeft();
+        await expect(tabs).toHaveAttribute('data-open', name);
+        await swipeLeft();
+        await expect(tabs).toHaveAttribute('data-open', name);
       }
     });
   });

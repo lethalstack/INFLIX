@@ -32,6 +32,7 @@ test('YouTube links play in sync for everyone', async ({ page, browser }) => {
   await expect(guest.getByText('2 online')).toBeVisible();
 
   await page.getByRole('button', { name: 'Upload file' }).click();
+  await page.getByRole('tab', {name: 'Paste a link'}).click();
   await page.getByLabel('Media link').fill(VIDEO);
   await expect(page.getByText('Plays in YouTube’s player for everyone.')).toBeVisible();
   await expect(page.getByLabel('Type')).toHaveCount(0);

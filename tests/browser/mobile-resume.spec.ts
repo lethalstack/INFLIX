@@ -60,6 +60,7 @@ test('queue shows the white reel and releases it on failure', async ({ page }) =
     await route.fulfill({ status: 400, json: { error: 'Test response' } });
   });
   await page.getByRole('button', { name: 'Upload file' }).tap();
+  await page.getByRole('tab', {name: 'Paste a link'}).click();
   await page.getByLabel('Media link').fill('https://rumble.com/v123-test.html');
   await page.getByLabel('Give it a title').fill('Test video');
   const submit = page.getByRole('button', { name: 'Add to our queue' });

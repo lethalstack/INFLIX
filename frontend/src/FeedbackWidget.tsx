@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { ButtonLoading } from './Loading';
 
 import { useEffect, useState } from 'react';
@@ -19,7 +20,7 @@ const categories = [
   { id: 'other' as const, label: 'Other', icon: MessageCircle },
 ];
 
-export default function FeedbackWidget({ inline = false }: { inline?: boolean } = {}) {
+export default function FeedbackWidget({ inline = false, sidebar = false }: { inline?: boolean; sidebar?: boolean } = {}) {
   const [open, setOpen] = useState(false);
   const [showTrigger, setShowTrigger] = useState(false);
   const [category, setCategory] = useState<FeedbackCategory>('other');
@@ -105,14 +106,19 @@ export default function FeedbackWidget({ inline = false }: { inline?: boolean } 
     }
   };
 
+  const renderPanel = (panel: React.ReactElement) => sidebar ? createPortal(panel, document.body) : panel;
+
   return (
     <>
       {/* Floating feedback button */}
-      {(inline || showTrigger) && !open && (
+      {(inline || showTrigger) && (sidebar || !open) && (
         <button
           type="button"
-          className={inline ? 'legal-contact' : 'feedback-trigger'}
-          onClick={() => setOpen(true)}
+          className={sidebar ? 'share-home' : inline ? 'legal-contact' : 'feedback-trigger'}
+          onClick={event => {
+            if (sidebar) event.currentTarget.closest('dialog')?.close();
+            setOpen(true);
+          }}
           aria-label="Send feedback"
           aria-expanded={open}
         >
@@ -139,12 +145,12 @@ export default function FeedbackWidget({ inline = false }: { inline?: boolean } 
             />
           </svg>
 
-          <span>Feedback</span>
+          {inline && <span>Feedback</span>}
         </button>
       )}
 
       {/* Feedback panel */}
-      {open && (
+      {open && renderPanel(
         <div
           className={inline ? 'feedback-backdrop legal-feedback' : 'feedback-backdrop'}
           onMouseDown={(event) => {

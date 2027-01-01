@@ -1,4 +1,4 @@
-import { sections } from './world/sections';
+import { ConnectIcons } from './ConnectIcons';
 import { ProviderMark, UpNext, type DiscoveryTab } from './YouTubePanel';
 import RotateDevice from './RotateDevice';
 import { MediaLoading } from './Loading';
@@ -74,6 +74,9 @@ const watchPrompts = {
   Queue: ['So, what are we watching tonight?', 'Find watch partners, explore videos or bring your own.'],
   YouTube: ['Watch YouTube together', 'Watch videos, movies and live streams together.'],
   Vimeo: ['Discover Vimeo in 4K', 'Watch short films and 4K videos together.'],
+  Dailymotion: ['Discover Dailymotion', 'Find videos to share with your room.'],
+  Kick: ['Watch Kick live', 'Find your favorite live channels.'],
+  Rumble: ['Watch Rumble together', 'Find a video or paste a link to get started.'],
   Twitch: ['Catch the action on Twitch', 'Watch your favorite streamers live with friends.'],
 };
 
@@ -186,7 +189,9 @@ export default function Player({
   }, []);
   useEffect(() => {
     if (!silenced) return;
-    const tapped = () => setSilenced(false);
+    const tapped = (event: PointerEvent) => {
+      if (!(event.target instanceof Element && event.target.closest('.media-mute'))) setSilenced(false);
+    };
     document.addEventListener('pointerdown', tapped);
     return () => document.removeEventListener('pointerdown', tapped);
   }, [silenced, setSilenced]);
@@ -267,15 +272,21 @@ export default function Player({
   const embed = media && !videoId ? embedFor(media.url) : null;
   // A plain iframe: it has no player API, so it is shown but never synced or driven.
   const twitch = embed?.site === 'twitch';
-  const [fitsTwitch, setFitsTwitch] = useState(false);
+  // Keep the Twitch viewport at its minimum size and scale it uniformly.
+  // Resizing the same iframe preserves playback when the drawer opens.
   useEffect(() => {
     const host = youtubeRef.current;
     if (!host || !twitch) return;
-    const observer = new ResizeObserver(([{contentRect}]) => {
-      setFitsTwitch(contentRect.width >= 400 && contentRect.height >= 300);
+    const observer = new ResizeObserver(([{ contentRect: { width, height } }]) => {
+      if (!width || !height) return;
+      const scale = Math.min(1, width / 400, height / 300);
+      host.style.setProperty('--twitch-scale', String(scale));
     });
     observer.observe(host);
-    return () => { observer.disconnect(); setFitsTwitch(false); };
+    return () => {
+      observer.disconnect();
+      host.style.removeProperty('--twitch-scale');
+    };
   }, [twitch]);
   const plainEmbed = !!embed && !isSyncedEmbed(embed);
   const syncedEmbed = embed && isSyncedEmbed(embed) ? embed : null;
@@ -844,11 +855,6 @@ export default function Player({
     engineRef.current = null;
     const host = youtubeRef.current;
     if (!el || !host || !media || covered) return;
-    if (twitch && !fitsTwitch) {
-      host.replaceChildren();
-      setLoading(false);
-      return;
-    }
     const controller = new AbortController();
     let hls: Hls | undefined,
       youtube: YouTubeEngine | undefined,
@@ -1012,7 +1018,7 @@ export default function Player({
       el.removeAttribute('src');
       el.load();
     };
-  }, [media?.url, media?.id, localSource, streamSrc, attempt, covered, twitch && fitsTwitch]);
+  }, [media?.url, media?.id, localSource, streamSrc, attempt, covered]);
   useEffect(() => {
     engineRef.current?.setVolume(volume, muted || silenced);
   }, [volume, muted, silenced, media?.id]);
@@ -1286,7 +1292,7 @@ export default function Player({
     setAiButtonVisible(true);
 
     clearTimeout(wakeTimer.current);
-    wakeTimer.current = setTimeout(() => setControlsHidden(true), 5000);
+    wakeTimer.current = setTimeout(() => setControlsHidden(true), 2000);
 
     clearTimeout(aiWakeTimer.current);
     if (playback.playing) {
@@ -1666,9 +1672,7 @@ export default function Player({
                 <div className="room-shortcuts">
                   <button onClick={onWorld}>
                     Connect
-                    <span className="shortcut-cycle" aria-hidden="true">
-                      {sections.map(({ name, icon: Icon }) => <i key={name}><Icon /></i>)}
-                    </span>
+                    <ConnectIcons />
                   </button>
                   <button onClick={onExplore}>
                     Watch
@@ -1700,7 +1704,7 @@ export default function Player({
             <span>Good taste is better shared.</span>
           </div>
         )}
-        {!twitch && !!media && !blocked && (!playback.playing || (showPause && !controlsHidden && !aiOpen && canControl)) && !error && !loading && !needsFile && !plainEmbed && !covered && (
+        {!showNext && !twitch && !!media && !blocked && (!playback.playing || (showPause && !controlsHidden && !aiOpen && canControl)) && !error && !loading && !needsFile && !plainEmbed && !covered && (
           <button
             className={embedded ? 'center-play center-play-embed' : 'center-play'}
             onClick={toggle}
@@ -1773,20 +1777,14 @@ export default function Player({
             Tap to join playback on this device
           </button>
         )}
-        {!twitch && silenced && !blocked && !error && !needsFile && media && playback.playing && (
+        {!videoId && !twitch && silenced && !blocked && !error && !needsFile && media && playback.playing && (
           <button className="autoplay-prompt" onClick={() => setSilenced(false)}>
             <Volume2 size={16} />
             Tap for sound
           </button>
         )}
 
-        {twitch ? (!fitsTwitch && media && (
-          <div className="player-error">
-            <p>Twitch needs at least 400 × 300 pixels. Rotate your device or enter fullscreen.</p>
-            <button className="button secondary" onClick={fullscreen}>{isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}</button>
-            <a href={media.url} target="_blank" rel="noreferrer">Open on Twitch</a>
-          </div>
-        )) : plainEmbed ? (
+        {twitch ? null : plainEmbed ? (
           <div className="player-controls plain-controls">
             <div className="control-row">
               <span style={{ flex: 1 }} />
@@ -1841,11 +1839,14 @@ export default function Player({
                 <SkipForward size={17} />
               </button>
               <button
-                className="icon-button"
-                aria-label={muted ? 'Unmute media' : 'Mute media'}
-                onClick={() => setMuted(!muted)}
+                className="icon-button media-mute"
+                aria-label={muted || silenced ? 'Unmute media' : 'Mute media'}
+                onClick={() => {
+                  setMuted(!(muted || silenced));
+                  setSilenced(false);
+                }}
               >
-                {muted || volume === 0 ? <VolumeX size={18} /> : <Volume2 size={18} />}
+                {muted || silenced || volume === 0 ? <VolumeX size={18} /> : <Volume2 size={18} />}
               </button>
               <input
                 className="volume-slider"

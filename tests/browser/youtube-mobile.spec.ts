@@ -104,6 +104,7 @@ async function hostRoom(page: Page) {
   await page.getByRole('button', { name: 'Create my room' }).click();
   await expect(page).toHaveURL(/\/room\/[A-Z2-9]{6}$/);
   await page.getByRole('button', { name: 'Upload file' }).click();
+  await page.getByRole('tab', {name: 'Paste a link'}).click();
   await page.getByLabel('Media link').fill('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
   await page.getByLabel('Give it a title').fill('Mobile sync regression');
   await page.getByRole('button', { name: 'Add to our queue' }).click();

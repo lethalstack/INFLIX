@@ -95,7 +95,7 @@ export default function InstallPill({
             aria-label="Install INFLIX"
             title="Install INFLIX"
           >
-            <img src="/inflix-mark.svg" alt="" />
+            <img src="/icon-192.png" alt="" />
           </button>
           <button
             className="inflix-install-label-button"
@@ -119,7 +119,7 @@ export default function InstallPill({
     >
       <div className="inflix-install-content">
         <div className="inflix-install-banner-logo">
-          <img src="/inflix-mark.svg" alt="" />
+          <img src="/icon-192.png" alt="" />
         </div>
 
         <div className="inflix-install-banner-copy">

@@ -1,4 +1,8 @@
-import { YouTubePanel, YouTubeTabs, type DiscoveryTab, type VimeoSession } from './YouTubePanel';
+import FeedbackWidget from './FeedbackWidget';
+import { useTabSwipe } from './useTabSwipe';
+import { ConnectIcons } from './ConnectIcons';
+
+import { ProviderMark, YouTubePanel, YouTubeTabs, type DiscoveryTab, providers, type ProviderSession } from './YouTubePanel';
 import MessageReactions from './MessageReactions';
 import SwitchRoom from './SwitchRoom';
 import { QueueThumbnail, useQueueThumbnails } from './QueueThumbnail';
@@ -22,6 +26,7 @@ import {
   Link2,
   Webhook,
   ListMusic,
+  PanelLeft,
   ListPlus,
   LogIn,
   LogOut,
@@ -36,6 +41,7 @@ import {
   Upload,
   Send,
   Settings,
+  Share2,
   ShieldCheck,
   Smile,
   User,
@@ -75,7 +81,6 @@ const panels = [
 const dockPanels = [{ id: 'queue', icon: Webhook, label: 'Watch' }, ...panels] as const;
 type PanelId = (typeof dockPanels)[number]['id'];
 const PANEL_ORDER = panels.map(p => p.id);
-const EXPLORE_ORDER: DiscoveryTab[] = [false, 'YouTube', 'Vimeo', 'Twitch'];
 
 // Longer than the panel's slide (see --rm-dur in styles.css), so its content stays put until
 // the panel has finished leaving.
@@ -142,6 +147,64 @@ type AccountUser = {
   displayName: string;
   avatarUrl?: string | null;
 };
+
+const homeUrl = 'https://www.inflix.live/';
+
+function SidebarShare() {
+  const preview = useRef<HTMLDialogElement>(null);
+  const [status, setStatus] = useState('');
+  useEffect(() => {
+    if (!status) return;
+    const timer = window.setTimeout(() => setStatus(''), 3000);
+    return () => window.clearTimeout(timer);
+  }, [status]);
+
+  async function shareHome() {
+    const data = { title: 'INFLIX', text: 'Watch together on INFLIX. No sign-up needed.', url: homeUrl };
+    if (navigator.share) {
+      try {
+        await navigator.share(data);
+        return;
+      } catch (error) {
+        if (error instanceof Error && error.name === 'AbortError') return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(homeUrl);
+      setStatus('Link copied');
+    } catch {
+      setStatus('Use the QR code to share.');
+    }
+  }
+
+  return (
+    <footer className="sidebar-share" onClick={event => event.stopPropagation()}>
+      <div className="share-invite">
+        <strong>Movie night, miles apart.</strong>
+        <p>Invite friends and family to watch together<span> and laugh at the same moments</span>.</p>
+        <p role="status">{status || 'No sign-up needed.'}</p>
+      </div>
+      <div className="share-action">
+        <button className="share-home" onClick={shareHome}>
+          <Share2 aria-hidden="true" /> Share INFLIX
+        </button>
+        <FeedbackWidget inline sidebar />
+      </div>
+      <button className="share-code" aria-label="Enlarge INFLIX QR code" aria-haspopup="dialog"
+        onClick={() => preview.current?.showModal()}>
+        <img src="/inflix-qr.svg" alt="" />
+      </button>
+      <p className="share-tagline">Made for absolute entertainment.</p>
+      <dialog ref={preview} className="share-preview" aria-label="Scan to open INFLIX"
+        onClick={e => { if (e.target === e.currentTarget) preview.current?.close(); }}>
+        <button type="button" aria-label="Close QR code" onClick={() => preview.current?.close()}>
+          <strong>Scan to open INFLIX</strong>
+          <img src="/inflix-qr.svg" alt="QR code for the INFLIX homepage" />
+        </button>
+      </dialog>
+    </footer>
+  );
+}
 
 export default function WatchRoom({
   entryNotice,
@@ -294,7 +357,11 @@ export default function WatchRoom({
   useQueueThumbnails(room.playlist, identity.id);
   const [bufferLabel, setBufferLabel] = useState('');
 
-  const vimeoSession = useMemo<VimeoSession>(() => ({ term: '', query: '', top: 0 }), [room.code, identity.id]);
+  const providerSessions = useMemo(() => new Map(providers.map(name =>
+    [name, { term: '', query: '', top: 0 } as ProviderSession])), [room.code, identity.id]);
+  const [corner, setCorner] = useState<Exclude<DiscoveryTab, false>>('Twitch');
+  const watchTabs = useMemo(() => ['YouTube', 'Dailymotion', corner] as const, [corner]);
+  const exploreOrder = useMemo<DiscoveryTab[]>(() => [false, ...watchTabs], [watchTabs]);
   const [discover, setDiscover] = useState<DiscoveryTab>(false);
   const [autoplay, setAutoplay] = useState(false);
   useEffect(() => { setAutoplay(false); }, [room.code, isHost]);
@@ -311,7 +378,7 @@ export default function WatchRoom({
     return () => clearTimeout(timer);
   }, [panel]);
   const [modal, setModal] = useState<'media' | 'settings' | 'leave' | 'close' | null>(null);
-  const [mediaTab, setMediaTab] = useState<'link' | 'local'>('link');
+  const [mediaTab, setMediaTab] = useState<'link' | 'local'>('local');
   const [mediaFile, setMediaFile] = useState<File | null>(null);
   const [mediaTitle, setMediaTitle] = useState('');
   const [mediaUrl, setMediaUrl] = useState('');
@@ -798,19 +865,19 @@ useEffect(() => {
   useLayoutEffect(() => {
     const before = previousTab.current;
     previousTab.current = discover;
-    if (before === discover || view !== 'queue' || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (view !== 'queue') return;
     const tabs = drawerCard.current?.querySelector<HTMLElement>('.yt-tabs');
-    const from = tabs?.querySelectorAll('button')[EXPLORE_ORDER.indexOf(before)];
-    if (tabs && from) {
+    const from = tabs?.querySelectorAll('button')[exploreOrder.indexOf(before)];
+    if (tabs && from && before !== discover && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
       tabs.animate([{ left: from.offsetLeft + 'px', width: from.offsetWidth + 'px' }, {}], {
         pseudoElement: '::before', duration: 320, easing: 'cubic-bezier(.22,1,.36,1)',
       });
     }
-  }, [discover, view]);
+  }, [discover, view, exploreOrder]);
 
   // Touch gestures stay inside the open panel.
-  const swipeIndex = panel === 'queue' ? EXPLORE_ORDER.indexOf(discover) : panel ? PANEL_ORDER.indexOf(panel) : -1;
-  const swipeCount = panel === 'queue' ? EXPLORE_ORDER.length : PANEL_ORDER.length;
+  const swipeIndex = panel === 'queue' ? exploreOrder.indexOf(discover) : panel ? PANEL_ORDER.indexOf(panel) : -1;
+  const swipeCount = panel === 'queue' ? exploreOrder.length : PANEL_ORDER.length;
   // The panel follows the finger (resisting at either end) and switches on a pull of about 56px
   // or a quick flick; otherwise it springs back. Vertical swipes still scroll as normal.
   const swipe = useRef<{ x: number; y: number; at: number; dx: number; mode: 'pending' | 'h' | 'v' } | null>(
@@ -824,7 +891,9 @@ useEffect(() => {
       (el): el is HTMLElement => el.getAttribute('role') === 'tabpanel',
     );
   const swipeDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (event.pointerType !== 'touch' || !panel) return;
+    // A new touch is intentional, even immediately after a swipe.
+    swiped.current = false;
+    if (event.pointerType !== 'touch' || !panel || swipeIndex < 0) return;
     if ((event.target as HTMLElement).closest('.drawer-handle, input, textarea, select')) return;
     swipe.current = { x: event.clientX, y: event.clientY, at: Date.now(), dx: 0, mode: 'pending' };
   };
@@ -868,7 +937,7 @@ useEffect(() => {
     const go = Math.abs(s.dx) > 56 || (Math.abs(s.dx) > 24 && flick);
     if (event.type === 'pointerup' && go && target >= 0 && target < swipeCount) {
       if (panel === 'queue') {
-        setDiscover(EXPLORE_ORDER[target]);
+        setDiscover(exploreOrder[target]);
         return;
       }
       setSlide(s.dx < 0 ? 'next' : 'prev');
@@ -1023,8 +1092,17 @@ useEffect(() => {
   }
   const [focusedId, setFocusedId] = useState<string | null>(null);
   useRoomBack('dialog', !!modal, closeModal);
-  useRoomBack('menu', accountMenuOpen || !!menuAnchor || picker !== 'closed', () => {
-    if (accountMenuOpen) closeAccountMenu();
+  const sidebar = useRef<HTMLDialogElement>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  function openWatch(tab: DiscoveryTab) {
+    if (worldVisible) setWorldPhase('closing');
+    if (tab && tab !== 'YouTube' && tab !== 'Dailymotion') setCorner(tab);
+    setDiscover(tab);
+    setPanel('queue');
+  }
+  useRoomBack('menu', sidebarOpen || accountMenuOpen || !!menuAnchor || picker !== 'closed', () => {
+    if (sidebarOpen) sidebar.current?.close();
+    else if (accountMenuOpen) closeAccountMenu();
     else if (menuAnchor) closeMenu();
     else setPicker('closed');
   });
@@ -1163,16 +1241,57 @@ useEffect(() => {
   }
   const add = () => {
     setMediaFile(null);
-    setMediaTab('link');
+    setMediaTab('local');
     setFormError('');
     setModal('media');
   };
+  function openSidebar() {
+    sidebar.current?.showModal();
+    setSidebarOpen(true);
+  }
+  function chooseSource(link: boolean) {
+    setMediaTab(link ? 'link' : 'local');
+    setFormError('');
+  }
+  const mediaSwipe = useTabSwipe(chooseSource);
   return (
     <div inert={authOpen} className={`watch-app ${panel ? 'with-panel' : ''}`}>
       <RoomAppearance motionPaused={!!screen.owner || call.inCall || !!room.currentId} room={room} host={isHost} connected={connected} user={authUser}
         open={settingsOpen} close={() => setSettingsOpen(false)} notify={notify}
         rename={onAccountNameChange} logout={onAccountLogout} />
+      <dialog ref={sidebar} className="room-sidebar" aria-label="Room shortcuts"
+        onClose={() => setSidebarOpen(false)}
+        onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}
+        onClick={event => {
+          if (event.target === event.currentTarget || (event.target as Element).closest('button')) {
+            event.currentTarget.close();
+          }
+        }}>
+        <nav aria-label="Room destinations">
+          <div className="sidebar-title">
+            <strong>INFLIX</strong>
+          </div>
+          <h2>INFLIX World</h2>
+          <button onClick={() => { if (!worldOpen) toggleWorld(); }}>Connect <ConnectIcons /></button>
+          <p className="sidebar-caption">Meet people who love the same movies.</p>
+          <h2>Watch</h2>
+          <div className="sidebar-actions">
+            <button onClick={() => openWatch(false)}>Queue <ListMusic /></button>
+            {canAdd && <button onClick={add}>Upload file <Upload /></button>}
+          </div>
+          <div className="sidebar-services">
+            {providers.map(name => (
+              <button key={name} data-brand={name} onClick={() => openWatch(name)}>
+                {name} <ProviderMark provider={name} />
+              </button>
+            ))}
+          </div>
+          <SidebarShare />
+        </nav>
+      </dialog>
       <header className="room-header">
+        <button className="sidebar-trigger" aria-label="Open shortcuts" aria-haspopup="dialog"
+          aria-expanded={sidebarOpen} onClick={openSidebar}><PanelLeft size={19} /></button>
         <Brand flat onClick={() => setModal('leave')} />
         <ChevronRight strokeWidth={1.6} className="header-separator" aria-hidden="true" />
         <div className="room-heading">
@@ -1631,7 +1750,7 @@ useEffect(() => {
           {view === 'queue' && (
             <div className="queue-panel" role="tabpanel">
               {!discover && <div className="panel-title">
-                <YouTubeTabs count={room.playlist.length} open={discover} toggle={setDiscover} />
+                <YouTubeTabs watchTabs={watchTabs} more={openSidebar} count={room.playlist.length} open={discover} toggle={setDiscover} />
                 {canAdd && !discover && (
                   <button className="button dark-secondary small" onClick={add}>
                     <Upload size={15} />
@@ -1640,7 +1759,7 @@ useEffect(() => {
                 )}
               </div>}
               {discover ? (
-                <YouTubePanel key={discover} vimeo={discover === 'Vimeo' ? vimeoSession : undefined} provider={discover} toggle={setDiscover} room={room} host={isHost} auto={autoplay} setAuto={setAutoplay}
+                <YouTubePanel watchTabs={watchTabs} more={openSidebar} key={discover} session={discover === 'YouTube' || discover === 'Twitch' || discover === 'Kick' ? undefined : providerSessions.get(discover)} provider={discover} toggle={setDiscover} room={room} host={isHost} auto={autoplay} setAuto={setAutoplay}
                   canControl={canControl} canAdd={canAdd} notify={notify} />
               ) : room.playlist.length ? (
                 <div className="queue-list" ref={queueList}>
@@ -1930,35 +2049,31 @@ useEffect(() => {
           subtitle="A great watch. A favorite song. Something worth sharing."
           onClose={closeModal}
           className="media-modal"
+          focusInput={false}
         >
+          <div {...mediaSwipe} className="media-sources">
           <div
             className={`entry-tabs ${mediaTab === 'local' ? 'is-local' : 'is-link'}`}
             role="tablist"
             aria-label="Media source"
           >
             <button
+              className={mediaTab === 'local' ? 'active' : ''}
+              role="tab"
+              aria-selected={mediaTab === 'local'}
+              onClick={() => chooseSource(false)}
+            >
+              <Film size={15} />
+              Local file
+            </button>
+            <button
               className={mediaTab === 'link' ? 'active' : ''}
               role="tab"
               aria-selected={mediaTab === 'link'}
-              onClick={() => setMediaTab('link')}
+              onClick={() => chooseSource(true)}
             >
               <Link2 size={15} />
               Paste a link
-            </button>
-            <button
-              className={mediaTab === 'local' ? 'active' : ''}
-              role="tab"
-              aria-label="Play without uploading"
-              aria-selected={mediaTab === 'local'}
-              onClick={() => {
-                setMediaTab('local');
-                setMediaFile(null);
-                setFormError('');
-              }}
-            >
-              <Film size={15} />
-              <span className="media-full-label">Play without uploading</span>
-              <span className="media-short-label">Local file</span>
             </button>
           </div>
 
@@ -1986,7 +2101,7 @@ useEffect(() => {
                   required
                 />
                 <small>
-                  YouTube, Facebook, Twitch, Vimeo links, or direct video and audio links. The
+                  YouTube, Facebook, Twitch, Vimeo, Dailymotion, Kick, Rumble, or direct media links. The
                   source must allow playback in your browser.
                 </small>
               </label>
@@ -2118,6 +2233,7 @@ useEffect(() => {
               </button>
             </form>
           )}
+          </div>
         </Modal>
       )}
       {modal === 'settings' && (

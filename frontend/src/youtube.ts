@@ -405,15 +405,15 @@ frame.style.transform =
             pending.timer = window.setTimeout(check, 8000);
           else pending.done(state() === YT_STATE.PLAYING);
         };
-        // Some Shorts stay cued without firing onAutoplayBlocked. Give the room's
+        // Some videos stay cued without firing onAutoplayBlocked. Give the room's
         // muted fallback a chance before the clip ends, once per player.
         const timer = window.setTimeout(() => {
-          if (!hasPlayed && !triedQuickStart && (shortHint || aspect < 1) &&
+          if (!hasPlayed && !triedQuickStart &&
               (idle() || state() === YT_STATE.PAUSED) && document.visibilityState === 'visible') {
             triedQuickStart = true;
             pending?.done(false);
           } else if (pending) pending.timer = window.setTimeout(check, 6800);
-        }, 1200);
+        }, shortHint || aspect < 1 ? 1200 : 2400);
         pending = {
           promise,
           timer,

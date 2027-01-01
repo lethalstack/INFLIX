@@ -1,7 +1,11 @@
+import { resolveRumble, rumbleVideoUrl } from './rumble.js';
 import { z } from 'zod/v3';
 
 const search = z.string().trim().min(1).max(100);
 const input = z.discriminatedUnion('mode', [
+  z.object({ mode: z.literal('dailymotion'), q: search, page: z.number().int().min(2).max(100).optional() }),
+  z.object({ mode: z.literal('kick'), q: search.optional(), page: z.number().int().min(2).max(100).optional() }),
+  z.object({ mode: z.literal('rumble'), q: z.string().trim().min(1).max(2048) }),
   z.object({
     mode: z.literal('vimeo'),
     q: search,
@@ -152,6 +156,73 @@ async function twitch({ q, channel, page }) {
   return { items, next: result.pagination?.cursor };
 }
 
+async function dailymotion({ q, page = 1 }) {
+  const params = new URLSearchParams({
+    fields: 'id,title,thumbnail_360_url,owner.screenname,duration,allow_embed',
+    search: q, limit: '15', page: String(page),
+  });
+  const result = await json('Dailymotion', 'https://api.dailymotion.com/videos?' + params);
+  const items = result.list.filter(v => v.allow_embed && /^[a-z0-9]+$/i.test(v.id)).map(v => ({
+    id: v.id, title: v.title, channel: v['owner.screenname'], live: false,
+    thumbnail: image(v.thumbnail_360_url, 'dmcdn.net'),
+    duration: 'PT' + Math.floor(v.duration / 3600) + 'H' + Math.floor(v.duration / 60) % 60 + 'M' + v.duration % 60 + 'S', url: 'https://www.dailymotion.com/video/' + v.id,
+  }));
+  return { items, next: result.has_more && page < 100 ? page + 1 : undefined };
+}
+
+function validKickChannel(c) {
+  return c && !c.is_banned && typeof c.slug === 'string' && /^[a-z0-9_-]{1,40}$/i.test(c.slug);
+}
+
+async function kick({ q, page = 1 }) {
+  if (!q) {
+    const params = new URLSearchParams({ sort: 'desc', limit: '20', page: String(page) });
+    const result = await json('Kick', 'https://kick.com/stream/livestreams/en?' + params);
+    const items = result.data.flatMap(stream => {
+      const c = stream.channel;
+      if (!stream.is_live || !validKickChannel(c)) return [];
+      return [{
+        id: c.slug, url: 'https://kick.com/' + c.slug, live: true, duration: '',
+        title: stream.session_title || c.slug, channel: c.user?.username || c.slug,
+        game: stream.categories?.[0]?.name, views: stream.viewer_count,
+        thumbnail: image(stream.thumbnail?.src, 'kick.com'),
+      }];
+    });
+    return { items, next: result.next_page_url && page < 100 ? page + 1 : undefined };
+  }
+  const term = q.replace(/^(?:https:\/\/(?:www\.)?kick\.com\/|@)/i, '').replace(/\/$/, '');
+  const lookup = name => json('Kick', 'https://kick.com/api/search?' + new URLSearchParams({ searched_word: name }));
+  let result = await lookup(term);
+  // Kick treats spaces literally. Keep display-name results when available.
+  const handle = term.replace(/\s+/g, '');
+  if (!result.channels.length && handle && handle !== term) result = await lookup(handle);
+  const items = result.channels.filter(validKickChannel).map(c => ({
+    id: c.slug, title: c.user?.username || c.slug, channel: c.isLive ? 'Live on Kick' : 'Offline',
+    live: !!c.isLive, url: 'https://kick.com/' + c.slug, duration: '',
+  }));
+  return { items: items.sort((a, b) => Number(b.live) - Number(a.live)) };
+}
+
+async function rumble({ q }) {
+  const direct = q.match(/^https:\/\/(?:www\.)?rumble\.com\/embed\/(?:u[a-z0-9]+\.)?(v[a-z0-9]+)\/?(?:[?#].*)?$/i);
+  if (direct || rumbleVideoUrl(q)) {
+    const url = direct ? 'https://rumble.com/embed/' + direct[1] + '/' : await resolveRumble(q);
+    const title = direct ? 'Rumble video' : new URL(q).pathname.replace(/^\/v\w+-?|\.html$/gi, '').replaceAll('-', ' ');
+    return { items: [{ id: url, title: title || 'Rumble video', channel: 'Rumble', url, duration: '', live: false }] };
+  }
+  if (/^https?:/i.test(q)) throw new Error('Paste a public Rumble video or embed link.');
+  const key = process.env.BRAVE_SEARCH_API_KEY;
+  if (!key) throw new Error('Search on Rumble, then paste the video link here.');
+  const params = new URLSearchParams({ q: 'site:rumble.com ' + q, count: '15' });
+  const data = await json('Rumble search', 'https://api.search.brave.com/res/v1/videos/search?' + params,
+    { headers: { 'X-Subscription-Token': key } });
+  return { items: (data.results || []).flatMap(v => {
+    const url = rumbleVideoUrl(v.url);
+    return url ? [{ id: url, title: v.title, channel: v.video?.creator || 'Rumble',
+      thumbnail: image(v.thumbnail?.src, 'brave.com'), url, duration: '', live: false }] : [];
+  }) };
+}
+
 export function providerDiscovery() {
   let calls = [];
   return async (data) => {
@@ -160,6 +231,9 @@ export function providerDiscovery() {
     calls = calls.filter((t) => now - t < 60000);
     if (calls.length >= 24) throw new Error('Take a moment before searching again.');
     calls.push(now);
+    if (args.mode === 'dailymotion') return dailymotion(args);
+    if (args.mode === 'kick') return kick(args);
+    if (args.mode === 'rumble') return rumble(args);
     return args.mode === 'vimeo' ? vimeo(args) : twitch(args);
   };
 }
@@ -169,5 +243,5 @@ export const providerMedia = z.object({
   url: z
     .string()
     .max(150)
-    .regex(/^https:\/\/(vimeo\.com\/\d{6,}|www\.twitch\.tv\/(videos\/\d+|\w+))$/),
+    .regex(/^https:\/\/(vimeo\.com\/\d{6,}|www\.dailymotion\.com\/video\/[a-zA-Z0-9]+|kick\.com\/[a-zA-Z0-9_-]{1,40}|rumble\.com\/embed\/(?:u[a-z0-9]+\.)?v[a-z0-9]+\/|www\.twitch\.tv\/(videos\/\d+|\w+))$/),
 });
